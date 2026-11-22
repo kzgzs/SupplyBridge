@@ -1,0 +1,51 @@
+{
+  "secret": "test-webhook-secret",
+  "version": "SB-ORDER-WEBHOOK-V2",
+  "cases": [
+    {
+      "name": "order-created",
+      "method": "POST",
+      "path": "/api/v1/webhooks/tenant-1/store-1/orders",
+      "tenantId": "tenant-1",
+      "storeId": "store-1",
+      "timestamp": "1700000000",
+      "nonce": "abcdef01",
+      "rawBody": "{\"eventId\":\"evt-1\",\"topic\":\"order.created\",\"externalOrderId\":\"wc-1\",\"status\":\"PAID\",\"currency\":\"CNY\",\"items\":[{\"sku\":\"SKU-1\",\"quantity\":1,\"salePrice\":80}]}",
+      "expected": {
+        "bodyHash": "fe00165fa3ebc9ec5a2d15b1346e40390d0eb30a01faf5940bcd08ef854c78d5",
+        "canonical": "SB-ORDER-WEBHOOK-V2\nPOST\n/api/v1/webhooks/tenant-1/store-1/orders\ntenant-1\nstore-1\n1700000000\nabcdef01\nfe00165fa3ebc9ec5a2d15b1346e40390d0eb30a01faf5940bcd08ef854c78d5",
+        "signature": "sha256=043284b4f8443d539d8796000475b8950ac0d3aa13afc0fb62527839983902c9"
+      }
+    },
+    {
+      "name": "order-cancelled",
+      "method": "POST",
+      "path": "/api/v1/webhooks/tenant-1/store-1/orders",
+      "tenantId": "tenant-1",
+      "storeId": "store-1",
+      "timestamp": "1700000300",
+      "nonce": "abcdef02-0000",
+      "rawBody": "{\"eventId\":\"evt-2\",\"topic\":\"order.cancelled\",\"externalOrderId\":\"wc-1\",\"status\":\"CANCELLED\"}",
+      "expected": {
+        "bodyHash": "1b067f9932d50b12c2aa141e7feab97379653f61f9bf29c69ee6cbb9cb19e706",
+        "canonical": "SB-ORDER-WEBHOOK-V2\nPOST\n/api/v1/webhooks/tenant-1/store-1/orders\ntenant-1\nstore-1\n1700000300\nabcdef02-0000\n1b067f9932d50b12c2aa141e7feab97379653f61f9bf29c69ee6cbb9cb19e706",
+        "signature": "sha256=04eb9aaa2c1252c00100d6af1645ba522b7f3349fa338151c3dc50960c82f933"
+      }
+    },
+    {
+      "name": "unicode-body",
+      "method": "POST",
+      "path": "/api/v1/webhooks/tenant-2/store-9/orders",
+      "tenantId": "tenant-2",
+      "storeId": "store-9",
+      "timestamp": "1700000600",
+      "nonce": "ABCDEF03",
+      "rawBody": "{\"eventId\":\"evt-3\",\"topic\":\"order.created\",\"title\":\"纯棉 T 恤 红 M\",\"note\":\"测试/中文\"}",
+      "expected": {
+        "bodyHash": "acfb4da06a6e3343f33357210eeb293b4ead0aaec57f32079f4128fba16ac7e0",
+        "canonical": "SB-ORDER-WEBHOOK-V2\nPOST\n/api/v1/webhooks/tenant-2/store-9/orders\ntenant-2\nstore-9\n1700000600\nABCDEF03\nacfb4da06a6e3343f33357210eeb293b4ead0aaec57f32079f4128fba16ac7e0",
+        "signature": "sha256=69db00ae2f68b37c22f0bab26f800f856ec40094c4da5b1c68238fde68bdb6b5"
+      }
+    }
+  ]
+}

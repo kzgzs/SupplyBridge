@@ -1,0 +1,1394 @@
+// SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+// ============================================================================
+// SupplyBridge Prisma 数据模型（第 1 步：数据库与多租户）
+// 规则：
+//  1. 所有业务表使用 UUID 主键，统一 createdAt/updatedAt
+//  2. 金额使用 Decimal（禁止浮点），每行金额带 currency（ISO 4217）
+//  3. 销售订单与采购订单彻底分离；采购价在下单时冻结，不回写历史
+//  4. 每张租户业务表均带 tenantId 并建索引，作为应用层租户隔离的归属依据
+//  5. 供应商通过 tenant_members.supplierId 与采购单 supplier_id 做归属校验
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------------------------------
+// 枚举
+// ----------------------------------------------------------------------------
+
+enum TenantStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CLOSED
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  DISABLED
+}
+
+// 租户内角色；平台管理员、商家管理员、商家员工、供应商用户
+enum TenantRole {
+  PLATFORM_ADMIN
+  MERCHANT_ADMIN
+  MERCHANT_STAFF
+  SUPPLIER_USER
+}
+
+enum Platform {
+  WOOCOMMERCE
+  SHOPIFY
+  TIKTOK
+  TAOBAO
+  ALIBABA_1688
+  PDD
+  GENERIC
+  MANUAL
+}
+
+enum AlibabaPurchaseMode {
+  GENERAL
+  FENXIAO
+}
+
+enum AlibabaPurchaseAttemptStatus {
+  IN_PROGRESS
+  CREATED
+  FAILED
+  UNKNOWN
+  VERIFIED_FOUND
+  VERIFIED_NOT_FOUND
+  VERIFIED_UNKNOWN
+  VERIFIED_UNREADABLE
+}
+
+enum AlibabaOrderPreviewStatus {
+  SUCCESS
+  FAILED
+  EXPIRED
+}
+
+enum StoreStatus {
+  ACTIVE
+  DISCONNECTED
+  ERROR
+}
+
+enum IntegrationStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  ERROR
+}
+
+enum ProductStatus {
+  ACTIVE
+  DRAFT
+  ARCHIVED
+}
+
+enum SupplierStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum InventoryTrustStatus {
+  TRUSTED
+  STALE
+  UNKNOWN
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  RELEASED
+  EXPIRED
+}
+
+enum InventoryMovementType {
+  RESERVE
+  CONFIRM
+  RELEASE
+  EXPIRE
+}
+
+enum InventoryIssueType {
+  SNAPSHOT_MISSING
+  SNAPSHOT_STALE
+  SNAPSHOT_QUANTITY_INVALID
+  OVER_RESERVED
+  RESERVATION_ASSOCIATION_MISSING
+  RESERVATION_STATUS_MISMATCH
+  ACTIVE_AFTER_BUSINESS_TERMINATED
+  AGED_UNCONFIRMED_PURCHASE
+  AMBIGUOUS_EXTERNAL_PURCHASE
+  DUPLICATE_MOVEMENT
+  MOVEMENT_LEDGER_MISMATCH
+}
+
+enum InventoryIssueStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  IGNORED
+}
+
+enum InventoryIssueSeverity {
+  WARNING
+  CRITICAL
+}
+
+enum InventoryIssueActionType {
+  ACKNOWLEDGE
+  RESOLVE
+  IGNORE
+  REOPEN
+}
+
+enum PurchaseVerificationResult {
+  RECEIVED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  NOT_FOUND
+  UNSUPPORTED
+  AMBIGUOUS
+  MANUAL_EVIDENCE
+}
+
+enum PurchaseVerificationMethod {
+  AUTO_QUERY
+  MANUAL
+}
+
+enum InventoryAlertStatus {
+  OPEN
+  RESOLVED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  PROCESSING
+  PARTIALLY_DISPATCHED
+  DISPATCHED
+  SHIPPED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  PENDING_ACCEPTANCE
+  MANUAL_REVIEW
+  ACCEPTED
+  REJECTED
+  SHIPPED
+  RECEIVED
+  FAILED
+  CANCELLED
+}
+
+enum ShipmentStatus {
+  PENDING
+  SHIPPED
+  IN_TRANSIT
+  DELIVERED
+}
+
+enum OutboxStatus {
+  PENDING
+  ENQUEUED
+  COMPLETED
+  FAILED
+  DEAD
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+enum AfterSalesType {
+  REFUND
+  RETURN
+  EXCHANGE
+}
+
+enum AfterSalesStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  CANCELLED
+  AWAITING_SUPPLIER
+  AWAITING_RETURN
+  RETURN_RECEIVED
+  AWAITING_REPLACEMENT
+  COMPLETED
+  MANUAL_REVIEW
+}
+
+enum AfterSalesResponsibility {
+  CUSTOMER
+  MERCHANT
+  SUPPLIER
+  PLATFORM
+}
+
+enum AfterSalesShipmentDirection {
+  RETURN
+  REPLACEMENT
+}
+
+// ----------------------------------------------------------------------------
+// 1. 租户 / 2. 用户 / 3. 租户成员
+// ----------------------------------------------------------------------------
+
+model Tenant {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String
+  status    TenantStatus @default(TRIALING)
+  planId    String?      @map("plan_id")
+  timeZone  String?      @default("Asia/Shanghai") @map("time_zone")
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  members                        TenantMember[]
+  stores                         Store[]
+  integrationAccounts            IntegrationAccount[]
+  products                       Product[]
+  suppliers                      Supplier[]
+  orders                         Order[]
+  purchaseOrders                 PurchaseOrder[]
+  webhookEvents                  WebhookEvent[]
+  outboxTasks                    OutboxTask[]
+  priceHistory                   PriceHistory[]
+  auditLogs                      AuditLog[]
+  inventoryReservations          InventoryReservation[]
+  inventoryMovements             InventoryMovement[]
+  inventoryIssues                InventoryReconciliationIssue[]
+  inventoryAlerts                InventoryAlert[]
+  purchaseVerifications          PurchaseOrderVerification[]
+  inventoryIssueActions          InventoryIssueAction[]
+  afterSalesCases                AfterSalesCase[]
+  afterSalesItems                AfterSalesItem[]
+  afterSalesShipments            AfterSalesShipment[]
+  alibabaOrderPreviews           AlibabaOrderPreview[]
+  alibabaPurchaseAttempts        AlibabaPurchaseAttempt[]
+  alibabaSupplierAccountBindings AlibabaSupplierAccountBinding[]
+  // 第四十九阶段：订单 Webhook 请求 Nonce 防重放（持久化，按商店隔离命名空间）
+  webhookNonces                  WebhookNonce[]
+  // 第八十四至八十八阶段：订阅计费 / 运费模板 / 通知渠道 / 物流轨迹
+  subscription                   TenantSubscription?
+  freightTemplates               FreightTemplate[]
+  notificationChannels           NotificationChannel[]
+  notificationLogs               NotificationLog[]
+  trackingEvents                 TrackingEvent[]
+  paymentTransactions            PaymentTransaction[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  name         String?
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  memberships                 TenantMember[]
+  auditLogs                   AuditLog[]                     @relation("ActorAuditLogs")
+  acknowledgedInventoryIssues InventoryReconciliationIssue[] @relation("InventoryIssueAcknowledgedBy")
+  resolvedInventoryIssues     InventoryReconciliationIssue[] @relation("InventoryIssueResolvedBy")
+  ignoredInventoryIssues      InventoryReconciliationIssue[] @relation("InventoryIssueIgnoredBy")
+  inventoryIssueActions       InventoryIssueAction[]
+  purchaseVerifications       PurchaseOrderVerification[]
+  requestedAfterSalesCases    AfterSalesCase[]               @relation("RequestedAfterSalesCases")
+  reviewedAfterSalesCases     AfterSalesCase[]               @relation("ReviewedAfterSalesCases")
+
+  @@map("users")
+}
+
+model TenantMember {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  role       TenantRole
+  // SUPPLIER_USER 绑定具体供应商，用于采购单归属校验
+  supplierId String?    @map("supplier_id") @db.Uuid
+  status     UserStatus @default(ACTIVE)
+  createdAt  DateTime   @default(now()) @map("created_at")
+  updatedAt  DateTime   @updatedAt @map("updated_at")
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, userId])
+  @@index([userId])
+  @@index([supplierId])
+  @@map("tenant_members")
+}
+
+// ----------------------------------------------------------------------------
+// 4. 商城 / 5. 平台授权凭据
+// ----------------------------------------------------------------------------
+
+model Store {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  platform      Platform
+  externalId    String      @map("external_id")
+  name          String
+  currency      String      @default("CNY")
+  status        StoreStatus @default(ACTIVE)
+  webhookSecret String?     @map("webhook_secret")
+  apiKey        String?     @map("api_key")
+  apiKeyRotatedAt DateTime? @map("api_key_rotated_at")
+  settings      Json?
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  tenant                         Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products                       Product[]
+  orders                         Order[]
+  integrationAccounts            IntegrationAccount[]
+  webhookEvents                  WebhookEvent[]
+  alibabaSupplierAccountBindings AlibabaSupplierAccountBinding[]
+  webhookNonces                  WebhookNonce[]
+
+  // 同一租户下，同一平台的同一个外部商城只允许接入一次
+  @@unique([tenantId, platform, externalId])
+  @@index([tenantId])
+  @@map("stores")
+}
+
+model IntegrationAccount {
+  id                   String            @id @default(uuid()) @db.Uuid
+  tenantId             String            @map("tenant_id") @db.Uuid
+  storeId              String?           @map("store_id") @db.Uuid
+  provider             Platform
+  // 凭据必须加密存储，绝不以明文进入普通业务响应或日志
+  encryptedCredentials String            @map("encrypted_credentials")
+  status               IntegrationStatus @default(ACTIVE)
+  // 仅租户级账号（storeId 为空）使用：true 表示商家显式授权该账号在租户内跨商店共享；
+  // 默认 false 失败关闭，历史 OAuth 账号需商家显式开启后才能用于商店采购路由。
+  sharedAcrossStores   Boolean           @default(false) @map("shared_across_stores")
+  expiresAt            DateTime?         @map("expires_at")
+  lastTestedAt         DateTime?         @map("last_tested_at")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+
+  tenant                  Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store                   Store?                          @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  supplierAccountBindings AlibabaSupplierAccountBinding[]
+
+  @@index([tenantId])
+  @@index([storeId])
+  @@map("integration_accounts")
+}
+
+// ----------------------------------------------------------------------------
+// 6. 商品 / 7. 商品 SKU
+// ----------------------------------------------------------------------------
+
+model Product {
+  id         String        @id @default(uuid()) @db.Uuid
+  tenantId   String        @map("tenant_id") @db.Uuid
+  storeId    String        @map("store_id") @db.Uuid
+  externalId String        @map("external_id")
+  title      String
+  status     ProductStatus @default(ACTIVE)
+  imageUrl   String?       @map("image_url")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store  Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  skus   ProductSku[]
+
+  @@unique([storeId, externalId])
+  @@index([tenantId])
+  @@map("products")
+}
+
+model ProductSku {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  productId   String        @map("product_id") @db.Uuid
+  externalSku String        @map("external_sku")
+  attributes  Json?
+  status      ProductStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  product               Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  mappings              ProductMapping[]
+  orderItems            OrderItem[]
+  inventoryReservations InventoryReservation[]
+
+  @@unique([productId, externalSku])
+  @@index([tenantId])
+  @@map("product_skus")
+}
+
+// ----------------------------------------------------------------------------
+// 8. 供应商 / 9. 供货商品 / 10. 商品映射 / 11. 库存快照
+// ----------------------------------------------------------------------------
+
+model Supplier {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  code         String
+  name         String
+  status       SupplierStatus @default(ACTIVE)
+  contactName  String?        @map("contact_name")
+  contactEmail String?        @map("contact_email")
+  contactPhone String?        @map("contact_phone")
+  settings     Json?
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  tenant                 Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  members                TenantMember[]
+  supplierProducts       SupplierProduct[]
+  purchaseOrders         PurchaseOrder[]
+  alibabaAccountBindings AlibabaSupplierAccountBinding[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("suppliers")
+}
+
+model SupplierProduct {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  supplierId        String   @map("supplier_id") @db.Uuid
+  externalProductId String   @map("external_product_id")
+  title             String
+  costPrice         Decimal  @map("cost_price") @db.Decimal(14, 4)
+  currency          String   @default("CNY")
+  minOrderQty       Int?     @map("min_order_qty")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  supplier              Supplier               @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  mappings              ProductMapping[]
+  inventorySnapshots    InventorySnapshot[]
+  purchaseOrderItems    PurchaseOrderItem[]
+  priceHistory          PriceHistory[]
+  inventoryReservations InventoryReservation[]
+  inventoryMovements    InventoryMovement[]
+
+  @@unique([supplierId, externalProductId])
+  @@index([tenantId])
+  @@map("supplier_products")
+}
+
+model ProductMapping {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  skuId                 String   @map("sku_id") @db.Uuid
+  supplierProductId     String   @map("supplier_product_id") @db.Uuid
+  priority              Int      @default(100)
+  isBackup              Boolean  @default(false) @map("is_backup")
+  isEnabled             Boolean  @default(true) @map("is_enabled")
+  safetyStock           Int?     @map("safety_stock")
+  maxPurchasePrice      Decimal? @map("max_purchase_price") @db.Decimal(14, 4)
+  minMarginRate         Decimal? @map("min_margin_rate") @db.Decimal(8, 4)
+  // 第八十七阶段：智能定价目标毛利率与最近一次建议零售价（计算结果，可批量应用）
+  targetMarginRate      Decimal? @map("target_margin_rate") @db.Decimal(8, 4)
+  suggestedRetailPrice  Decimal? @map("suggested_retail_price") @db.Decimal(14, 4)
+  externalSpecId        String?  @map("external_spec_id")
+  externalSkuId         String?  @map("external_sku_id")
+  externalSkuAttributes Json?    @map("external_sku_attributes")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  sku             ProductSku      @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  supplierProduct SupplierProduct @relation(fields: [supplierProductId], references: [id], onDelete: Cascade)
+
+  // 同一个商城 SKU 与同一个供货商品只能建立一条映射
+  @@unique([skuId, supplierProductId])
+  @@index([tenantId, skuId])
+  @@index([tenantId, externalSpecId])
+  @@map("product_mappings")
+}
+
+model InventorySnapshot {
+  id                String               @id @default(uuid()) @db.Uuid
+  tenantId          String               @map("tenant_id") @db.Uuid
+  supplierProductId String               @map("supplier_product_id") @db.Uuid
+  quantity          Int
+  trustStatus       InventoryTrustStatus @default(UNKNOWN) @map("trust_status")
+  source            String?
+  observedAt        DateTime             @map("observed_at")
+  createdAt         DateTime             @default(now()) @map("created_at")
+
+  supplierProduct SupplierProduct @relation(fields: [supplierProductId], references: [id], onDelete: Cascade)
+
+  @@index([supplierProductId, observedAt])
+  @@index([tenantId])
+  @@map("inventory_snapshots")
+}
+
+// 供货价格历史：每次成本价变更都留痕，历史采购单成本独立冻结，不被回写
+model PriceHistory {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  supplierProductId String   @map("supplier_product_id") @db.Uuid
+  oldPrice          Decimal  @map("old_price") @db.Decimal(14, 4)
+  newPrice          Decimal  @map("new_price") @db.Decimal(14, 4)
+  currency          String   @default("CNY")
+  source            String   @default("manual")
+  changedAt         DateTime @default(now()) @map("changed_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierProduct SupplierProduct @relation(fields: [supplierProductId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, supplierProductId, changedAt])
+  @@map("price_history")
+}
+
+// ----------------------------------------------------------------------------
+// 12. 销售订单 / 13. 销售订单明细
+// ----------------------------------------------------------------------------
+
+model Order {
+  id                  String      @id @default(uuid()) @db.Uuid
+  tenantId            String      @map("tenant_id") @db.Uuid
+  storeId             String      @map("store_id") @db.Uuid
+  externalOrderId     String      @map("external_order_id")
+  orderNumber         String?     @map("order_number")
+  status              OrderStatus @default(PENDING)
+  currency            String      @default("CNY")
+  totalSaleAmount     Decimal?    @map("total_sale_amount") @db.Decimal(14, 4)
+  // 客户信息仅保留脱敏引用/必要履约字段，不向供应商暴露
+  customerRef         String?     @map("customer_ref")
+  shippingAddress     Json?       @map("shipping_address")
+  placedAt            DateTime?   @map("placed_at")
+  rawPayload          Json?       @map("raw_payload")
+  // 第四十九阶段：最近一次已接受订单事件携带的 WooCommerce date_modified，
+  // 作为事件乱序判定依据；绝不使用服务端接收时间冒充业务事件时间。
+  lastEventModifiedAt DateTime?   @map("last_event_modified_at")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store                 Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items                 OrderItem[]
+  purchaseOrders        PurchaseOrder[]
+  inventoryReservations InventoryReservation[]
+  inventoryMovements    InventoryMovement[]
+  afterSalesCases       AfterSalesCase[]
+
+  // 同一商城的同一外部订单只允许落库一次（Webhook 幂等的数据库兜底）
+  @@unique([storeId, externalOrderId])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  orderId       String   @map("order_id") @db.Uuid
+  skuId         String   @map("sku_id") @db.Uuid
+  quantity      Int
+  // 销售价在订单成交时冻结
+  salePrice     Decimal  @map("sale_price") @db.Decimal(14, 4)
+  currency      String   @default("CNY")
+  titleSnapshot String   @map("title_snapshot")
+  lineTotal     Decimal  @map("line_total") @db.Decimal(14, 4)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  order                 Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sku                   ProductSku             @relation(fields: [skuId], references: [id])
+  purchaseOrderItems    PurchaseOrderItem[]
+  inventoryReservations InventoryReservation[]
+  afterSalesItems       AfterSalesItem[]
+
+  @@index([orderId])
+  @@index([tenantId])
+  @@map("order_items")
+}
+
+// ----------------------------------------------------------------------------
+// 14. 采购订单 / 15. 采购订单明细
+// ----------------------------------------------------------------------------
+
+model PurchaseOrder {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  tenantId                   String                      @map("tenant_id") @db.Uuid
+  orderId                    String                      @map("order_id") @db.Uuid
+  supplierId                 String                      @map("supplier_id") @db.Uuid
+  status                     PurchaseOrderStatus         @default(DRAFT)
+  currency                   String                      @default("CNY")
+  totalCost                  Decimal                     @map("total_cost") @db.Decimal(14, 4)
+  supplierOrderNumber        String?                     @map("supplier_order_number")
+  statusReason               String?                     @map("status_reason")
+  frozenAt                   DateTime?                   @map("frozen_at")
+  acceptedAt                 DateTime?                   @map("accepted_at")
+  shippedAt                  DateTime?                   @map("shipped_at")
+  verificationResult         PurchaseVerificationResult? @map("verification_result")
+  lastVerifiedAt             DateTime?                   @map("last_verified_at")
+  lastVerificationError      String?                     @map("last_verification_error")
+  requiresManualVerification Boolean                     @default(false) @map("requires_manual_verification")
+  safeToResubmit             Boolean                     @default(false) @map("safe_to_resubmit")
+  isReplacement              Boolean                     @default(false) @map("is_replacement")
+  alibabaOutOrderId          String?                     @unique @map("alibaba_out_order_id")
+  afterSalesCaseId           String?                     @map("after_sales_case_id") @db.Uuid
+  createdAt                  DateTime                    @default(now()) @map("created_at")
+  updatedAt                  DateTime                    @updatedAt @map("updated_at")
+
+  tenant                 Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order                  Order                       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  supplier               Supplier                    @relation(fields: [supplierId], references: [id])
+  items                  PurchaseOrderItem[]
+  shipments              Shipment[]
+  inventoryReservations  InventoryReservation[]
+  verifications          PurchaseOrderVerification[]
+  alibabaPurchaseAttempt AlibabaPurchaseAttempt?
+  afterSalesItems        AfterSalesItem[]
+  afterSalesCase         AfterSalesCase?             @relation("ReplacementPurchaseOrders", fields: [afterSalesCaseId], references: [id], onDelete: SetNull)
+
+  // 一张销售订单对同一供应商只生成一张采购单；不同供应商 = 多张采购单（拆单）。
+  // 注意：数据库中的采购单唯一性由 20261102143000_replacement_purchase 迁移内的两个 PostgreSQL 部分唯一索引维护：
+  // 原采购单按 (orderId, supplierId) 且 afterSalesCaseId IS NULL 约束；补发采购单按三列且 afterSalesCaseId IS NOT NULL 约束。
+  // Prisma Schema 的普通 @@unique 不能表达 WHERE 条件，这是有意保留的受控结构差异；不得应用 Prisma 自动生成的普通三字段唯一索引。
+  @@unique([orderId, supplierId, afterSalesCaseId])
+  @@index([afterSalesCaseId])
+  @@index([tenantId, supplierId, status])
+  @@index([orderId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  purchaseOrderId   String   @map("purchase_order_id") @db.Uuid
+  orderItemId       String   @map("order_item_id") @db.Uuid
+  supplierProductId String   @map("supplier_product_id") @db.Uuid
+  quantity          Int
+  // 采购价在采购时冻结，后续供货价上涨不修改历史
+  costPrice         Decimal  @map("cost_price") @db.Decimal(14, 4)
+  currency          String   @default("CNY")
+  lineCost          Decimal  @map("line_cost") @db.Decimal(14, 4)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  purchaseOrder   PurchaseOrder   @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  orderItem       OrderItem       @relation(fields: [orderItemId], references: [id])
+  supplierProduct SupplierProduct @relation(fields: [supplierProductId], references: [id])
+
+  @@unique([purchaseOrderId, orderItemId])
+  @@index([purchaseOrderId])
+  @@index([tenantId])
+  @@map("purchase_order_items")
+}
+
+// 第四十五阶段：供应商在单个商店维度下的 1688 账号显式绑定。
+// Supplier/SupplierProduct 为租户级共享对象，supplier.settings.alibaba1688.accountId
+// 只能表达供应商默认账号；本表用于表达“同一供应商服务多个商店、不同商店使用不同账号”。
+// 路由优先级：商店级绑定 > 供应商 settings 默认账号；两者都不存在时失败关闭。
+model AlibabaSupplierAccountBinding {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @map("tenant_id") @db.Uuid
+  supplierId           String   @map("supplier_id") @db.Uuid
+  storeId              String   @map("store_id") @db.Uuid
+  integrationAccountId String   @map("integration_account_id") @db.Uuid
+  createdBy            String?  @map("created_by") @db.Uuid
+  updatedBy            String?  @map("updated_by") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier           Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  store              Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  integrationAccount IntegrationAccount @relation(fields: [integrationAccountId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, supplierId, storeId])
+  @@index([tenantId, integrationAccountId])
+  @@map("alibaba_supplier_account_bindings")
+}
+
+model AlibabaOrderPreview {
+  id               String                    @id @default(uuid()) @db.Uuid
+  tenantId         String                    @map("tenant_id") @db.Uuid
+  supplierId       String                    @map("supplier_id") @db.Uuid
+  purchaseOrderId  String?                   @map("purchase_order_id") @db.Uuid
+  productMappingId String?                   @map("product_mapping_id") @db.Uuid
+  mode             AlibabaPurchaseMode
+  status           AlibabaOrderPreviewStatus @default(SUCCESS)
+  source           String
+  currency         String                    @default("CNY")
+  unitPrice        Decimal?                  @map("unit_price") @db.Decimal(14, 4)
+  quantity         Int
+  itemsAmount      Decimal?                  @map("items_amount") @db.Decimal(14, 4)
+  freightAmount    Decimal?                  @map("freight_amount") @db.Decimal(14, 4)
+  discountAmount   Decimal?                  @map("discount_amount") @db.Decimal(14, 4)
+  totalAmount      Decimal?                  @map("total_amount") @db.Decimal(14, 4)
+  requestSnapshot  Json                      @map("request_snapshot")
+  resultSnapshot   Json?                     @map("result_snapshot")
+  contextHash      String                    @map("context_hash")
+  errorCode        String?                   @map("error_code")
+  errorMessage     String?                   @map("error_message")
+  previewedAt      DateTime                  @default(now()) @map("previewed_at")
+  expiresAt        DateTime                  @map("expires_at")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+
+  // 第四十四阶段：预览确定时冻结的确定性账号路由快照（仅引用 ID，不存凭据）；
+  // 历史行可为空，采购链路遇到空快照按 ACCOUNT_BINDING_UNRESOLVED 失败关闭。
+  integrationAccountId String? @map("integration_account_id") @db.Uuid
+  routedStoreId        String? @map("routed_store_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, supplierId])
+  @@index([tenantId, purchaseOrderId])
+  @@index([tenantId, status, expiresAt])
+  @@index([tenantId, integrationAccountId])
+  @@map("alibaba_order_previews")
+}
+
+// ----------------------------------------------------------------------------
+// 16. 物流
+// ----------------------------------------------------------------------------
+
+model AlibabaPurchaseAttempt {
+  id                   String                       @id @default(uuid()) @db.Uuid
+  tenantId             String                       @map("tenant_id") @db.Uuid
+  purchaseOrderId      String                       @unique @map("purchase_order_id") @db.Uuid
+  previewId            String                       @map("preview_id") @db.Uuid
+  outOrderId           String                       @unique @map("out_order_id")
+  mode                 AlibabaPurchaseMode
+  status               AlibabaPurchaseAttemptStatus @default(IN_PROGRESS)
+  externalOrderId      String?                      @map("external_order_id")
+  // 第四十四阶段：创建尝试时从预览快照原样复制，执行期只校验不重新选号；
+  // 历史行可为空，Outbox 遇到空快照按 ACCOUNT_BINDING_UNRESOLVED 失败关闭。
+  integrationAccountId String?                      @map("integration_account_id") @db.Uuid
+  routedStoreId        String?                      @map("routed_store_id") @db.Uuid
+  requestSnapshot      Json                         @map("request_snapshot")
+  responseSnapshot     Json?                        @map("response_snapshot")
+  errorCode            String?                      @map("error_code")
+  errorMessage         String?                      @map("error_message")
+  lastCheckedAt        DateTime?                    @map("last_checked_at")
+  createdAt            DateTime                     @default(now()) @map("created_at")
+  updatedAt            DateTime                     @updatedAt @map("updated_at")
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([tenantId, integrationAccountId])
+  @@map("alibaba_purchase_attempts")
+}
+
+model Shipment {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @map("tenant_id") @db.Uuid
+  purchaseOrderId String         @map("purchase_order_id") @db.Uuid
+  carrier         String
+  trackingNumber  String         @map("tracking_number")
+  status          ShipmentStatus @default(SHIPPED)
+  shippedAt       DateTime?      @map("shipped_at")
+  deliveredAt     DateTime?      @map("delivered_at")
+  payload         Json?
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  trackingEvents TrackingEvent[]
+
+  // 同一采购单下不允许重复录入相同运单号
+  @@unique([purchaseOrderId, trackingNumber])
+  @@index([tenantId])
+  @@map("shipments")
+}
+
+// ----------------------------------------------------------------------------
+// 17. Webhook 事件（验签与幂等）
+// ----------------------------------------------------------------------------
+
+model WebhookEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @map("tenant_id") @db.Uuid
+  storeId        String             @map("store_id") @db.Uuid
+  eventId        String?            @map("event_id")
+  topic          String
+  payload        Json?
+  signatureValid Boolean?           @map("signature_valid")
+  // 第四十九阶段：原始请求体 SHA-256，用于同一 eventId 不同请求内容的冲突检测
+  requestHash    String?            @map("request_hash")
+  status         WebhookEventStatus @default(RECEIVED)
+  errorMessage   String?            @map("error_message")
+  receivedAt     DateTime           @default(now()) @map("received_at")
+  processedAt    DateTime?          @map("processed_at")
+  createdAt      DateTime           @default(now()) @map("created_at")
+  updatedAt      DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store  Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  // 同一商城的同一平台事件 ID 只允许入库一次（重放/重复投递幂等）
+  @@unique([storeId, eventId])
+  @@index([tenantId, status])
+  @@map("webhook_events")
+}
+
+// 第四十九阶段：订单 Webhook 请求级 Nonce 防重放。
+// 仅记录请求 Nonce 与过期时间，不保存任何请求体/密钥；
+// 同一商店命名空间内 (storeId, nonce) 数据库唯一约束保证并发原子消费，
+// 过期记录可清理，WebhookEvent 业务幂等记录不受影响、不设置短清理周期。
+model WebhookNonce {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  storeId   String   @map("store_id") @db.Uuid
+  nonce     String
+  eventId   String?  @map("event_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  store  Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, nonce])
+  @@index([storeId, expiresAt])
+  @@index([tenantId])
+  @@map("webhook_nonces")
+}
+
+model InventoryReservation {
+  id                String            @id @default(uuid()) @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  supplierProductId String            @map("supplier_product_id") @db.Uuid
+  skuId             String            @map("sku_id") @db.Uuid
+  orderId           String            @map("order_id") @db.Uuid
+  orderItemId       String            @map("order_item_id") @db.Uuid
+  purchaseOrderId   String?           @map("purchase_order_id") @db.Uuid
+  quantity          Int
+  status            ReservationStatus @default(PENDING)
+  idempotencyKey    String            @unique @map("idempotency_key")
+  reason            String?
+  expiresAt         DateTime?         @map("expires_at")
+  submittedAt       DateTime?         @map("submitted_at")
+  confirmedAt       DateTime?         @map("confirmed_at")
+  releasedAt        DateTime?         @map("released_at")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierProduct SupplierProduct     @relation(fields: [supplierProductId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  sku             ProductSku          @relation(fields: [skuId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  orderItem       OrderItem           @relation(fields: [orderItemId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  order           Order               @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  purchaseOrder   PurchaseOrder?      @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  movements       InventoryMovement[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([orderItemId, supplierProductId, purchaseOrderId])
+  @@index([tenantId, status])
+  @@index([supplierProductId, status])
+  @@index([orderId])
+  @@index([purchaseOrderId])
+  @@map("inventory_reservations")
+}
+
+model InventoryMovement {
+  id                String                @id @default(uuid()) @db.Uuid
+  tenantId          String                @map("tenant_id") @db.Uuid
+  supplierProductId String                @map("supplier_product_id") @db.Uuid
+  reservationId     String?               @map("reservation_id") @db.Uuid
+  orderId           String?               @map("order_id") @db.Uuid
+  purchaseOrderId   String?               @map("purchase_order_id") @db.Uuid
+  type              InventoryMovementType
+  quantity          Int
+  reason            String?
+  idempotencyKey    String                @unique @map("idempotency_key")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplierProduct SupplierProduct       @relation(fields: [supplierProductId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  reservation     InventoryReservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  order           Order?                @relation(fields: [orderId], references: [id], onDelete: NoAction, onUpdate: Cascade)
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([supplierProductId, createdAt])
+  @@index([reservationId])
+  @@map("inventory_movements")
+}
+
+model InventoryReconciliationIssue {
+  id                String                 @id @default(uuid()) @db.Uuid
+  tenantId          String                 @map("tenant_id") @db.Uuid
+  type              InventoryIssueType
+  severity          InventoryIssueSeverity @default(WARNING)
+  fingerprint       String
+  supplierProductId String?                @map("supplier_product_id") @db.Uuid
+  skuId             String?                @map("sku_id") @db.Uuid
+  reservationId     String?                @map("reservation_id") @db.Uuid
+  orderId           String?                @map("order_id") @db.Uuid
+  purchaseOrderId   String?                @map("purchase_order_id") @db.Uuid
+  summary           String
+  details           Json?
+  status            InventoryIssueStatus   @default(OPEN)
+  acknowledgedAt    DateTime?              @map("acknowledged_at")
+  ignoredAt         DateTime?              @map("ignored_at")
+  acknowledgedById  String?                @map("acknowledged_by_id") @db.Uuid
+  acknowledgedBy    User?                  @relation("InventoryIssueAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  resolvedById      String?                @map("resolved_by_id") @db.Uuid
+  resolvedBy        User?                  @relation("InventoryIssueResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  ignoredById       String?                @map("ignored_by_id") @db.Uuid
+  ignoredBy         User?                  @relation("InventoryIssueIgnoredBy", fields: [ignoredById], references: [id], onDelete: SetNull)
+  lastNote          String?                @map("last_note")
+  detectedAt        DateTime               @default(now()) @map("detected_at")
+  lastSeenAt        DateTime               @default(now()) @map("last_seen_at")
+  resolvedAt        DateTime?              @map("resolved_at")
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  tenant  Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actions InventoryIssueAction[]
+
+  @@unique([tenantId, type, fingerprint])
+  @@index([tenantId, status, type])
+  @@index([reservationId])
+  @@index([orderId])
+  @@index([purchaseOrderId])
+  @@map("inventory_reconciliation_issues")
+}
+
+model InventoryIssueAction {
+  id         String                   @id @default(uuid()) @db.Uuid
+  tenantId   String                   @map("tenant_id") @db.Uuid
+  issueId    String                   @map("issue_id") @db.Uuid
+  actorId    String                   @map("actor_id") @db.Uuid
+  action     InventoryIssueActionType
+  fromStatus InventoryIssueStatus     @map("from_status")
+  toStatus   InventoryIssueStatus     @map("to_status")
+  note       String
+  createdAt  DateTime                 @default(now()) @map("created_at")
+
+  tenant Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  issue  InventoryReconciliationIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor  User                         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, issueId, createdAt])
+  @@map("inventory_issue_actions")
+}
+
+model InventoryAlert {
+  id          String                 @id @default(uuid()) @db.Uuid
+  tenantId    String                 @map("tenant_id") @db.Uuid
+  type        String
+  severity    InventoryIssueSeverity
+  status      InventoryAlertStatus   @default(OPEN)
+  targetType  String                 @map("target_type")
+  targetId    String                 @map("target_id") @db.Uuid
+  title       String
+  message     String
+  fingerprint String                 @unique
+  lastSeenAt  DateTime               @default(now()) @map("last_seen_at")
+  resolvedAt  DateTime?              @map("resolved_at")
+  createdAt   DateTime               @default(now()) @map("created_at")
+  updatedAt   DateTime               @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fingerprint])
+  @@index([tenantId, status, type])
+  @@index([targetType, targetId])
+  @@map("inventory_alerts")
+}
+
+model PurchaseOrderVerification {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  tenantId            String                     @map("tenant_id") @db.Uuid
+  purchaseOrderId     String                     @map("purchase_order_id") @db.Uuid
+  method              PurchaseVerificationMethod
+  result              PurchaseVerificationResult
+  actorId             String?                    @map("actor_id") @db.Uuid
+  supplierOrderNumber String?                    @map("supplier_order_number")
+  summary             String
+  details             Json?
+  checkedAt           DateTime                   @default(now()) @map("checked_at")
+  createdAt           DateTime                   @default(now()) @map("created_at")
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  actor         User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, purchaseOrderId, checkedAt], map: "purchase_order_verifications_tenant_id_purchase_order_id_checke")
+  @@map("purchase_order_verifications")
+}
+
+model OutboxTask {
+  id                      String       @id @default(uuid()) @db.Uuid
+  tenantId                String       @map("tenant_id") @db.Uuid
+  topic                   String
+  idempotencyKey          String?      @map("idempotency_key")
+  payload                 Json?
+  status                  OutboxStatus @default(PENDING)
+  attempts                Int          @default(0)
+  maxAttempts             Int          @default(10) @map("max_attempts")
+  leaseVersion            Int          @default(0) @map("lease_version")
+  leaseHolder             String?      @map("lease_holder")
+  leaseToken              String?      @map("lease_token")
+  leasedAt                DateTime?    @map("leased_at")
+  leaseExpiresAt          DateTime?    @map("lease_expires_at")
+  availableAt             DateTime     @default(now()) @map("available_at")
+  externalCallStartedAt   DateTime?    @map("external_call_started_at")
+  externalCallCompletedAt DateTime?    @map("external_call_completed_at")
+  lastError               String?      @map("last_error")
+  enqueuedAt              DateTime?    @map("enqueued_at")
+  processedAt             DateTime?    @map("processed_at")
+  createdAt               DateTime     @default(now()) @map("created_at")
+  updatedAt               DateTime     @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, topic, idempotencyKey])
+  @@index([status, availableAt])
+  @@index([status, leaseExpiresAt])
+  @@index([externalCallStartedAt])
+  @@map("outbox_tasks")
+}
+
+// ----------------------------------------------------------------------------
+// 18. 审计日志
+// ----------------------------------------------------------------------------
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String?  @map("tenant_id") @db.Uuid
+  actorId      String?  @map("actor_id") @db.Uuid
+  action       String
+  resourceType String?  @map("resource_type")
+  targetId     String?  @map("target_id")
+  ipAddress    String?  @map("ip_address")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  actor  User?   @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([actorId])
+  @@map("audit_logs")
+}
+
+// ----------------------------------------------------------------------------
+// 19. 售后：退款 / 退货 / 换货
+// ----------------------------------------------------------------------------
+
+model AfterSalesCase {
+  id                    String           @id @default(uuid()) @db.Uuid
+  tenantId              String           @map("tenant_id") @db.Uuid
+  orderId               String           @map("order_id") @db.Uuid
+  type                  AfterSalesType
+  status                AfterSalesStatus @default(REQUESTED)
+  reason                String
+  currency              String           @default("CNY")
+  refundAmount          Decimal?         @map("refund_amount") @db.Decimal(14, 4)
+  requestedById         String?          @map("requested_by_id") @db.Uuid
+  reviewedById          String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt            DateTime?        @map("reviewed_at")
+  woocommerceSyncStatus String?          @map("woocommerce_sync_status")
+  woocommerceRefundId   String?          @map("woocommerce_refund_id")
+  woocommerceSyncError  String?          @map("woocommerce_sync_error")
+  resolvedAt            DateTime?        @map("resolved_at")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  tenant                    Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order                     Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  requestedBy               User?                @relation("RequestedAfterSalesCases", fields: [requestedById], references: [id], onDelete: SetNull)
+  reviewedBy                User?                @relation("ReviewedAfterSalesCases", fields: [reviewedById], references: [id], onDelete: SetNull)
+  items                     AfterSalesItem[]
+  replacementPurchaseOrders PurchaseOrder[]      @relation("ReplacementPurchaseOrders")
+  shipments                 AfterSalesShipment[]
+
+  @@index([tenantId, status, createdAt])
+  @@index([orderId])
+  @@map("after_sales_cases")
+}
+
+model AfterSalesItem {
+  id              String                   @id @default(uuid()) @db.Uuid
+  tenantId        String                   @map("tenant_id") @db.Uuid
+  caseId          String                   @map("case_id") @db.Uuid
+  orderItemId     String                   @map("order_item_id") @db.Uuid
+  purchaseOrderId String?                  @map("purchase_order_id") @db.Uuid
+  quantity        Int
+  refundAmount    Decimal                  @map("refund_amount") @db.Decimal(14, 4)
+  responsibility  AfterSalesResponsibility @default(MERCHANT)
+  supplierResult  Json?                    @map("supplier_result")
+  note            String?
+  createdAt       DateTime                 @default(now()) @map("created_at")
+  updatedAt       DateTime                 @updatedAt @map("updated_at")
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  case          AfterSalesCase       @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder?       @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  shipments     AfterSalesShipment[]
+
+  @@unique([caseId, orderItemId])
+  @@index([tenantId, purchaseOrderId])
+  @@index([orderItemId])
+  @@map("after_sales_items")
+}
+
+model AfterSalesShipment {
+  id               String                      @id @default(uuid()) @db.Uuid
+  tenantId         String                      @map("tenant_id") @db.Uuid
+  caseId           String                      @map("case_id") @db.Uuid
+  afterSalesItemId String?                     @map("after_sales_item_id") @db.Uuid
+  direction        AfterSalesShipmentDirection
+  carrier          String
+  trackingNumber   String                      @map("tracking_number")
+  status           ShipmentStatus              @default(SHIPPED)
+  shippedAt        DateTime?                   @map("shipped_at")
+  deliveredAt      DateTime?                   @map("delivered_at")
+  payload          Json?
+  createdAt        DateTime                    @default(now()) @map("created_at")
+  updatedAt        DateTime                    @updatedAt @map("updated_at")
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  case   AfterSalesCase  @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  item   AfterSalesItem? @relation(fields: [afterSalesItemId], references: [id], onDelete: SetNull)
+
+  @@unique([caseId, trackingNumber])
+  @@index([tenantId, direction, status])
+  @@index([afterSalesItemId])
+  @@map("after_sales_shipments")
+}
+
+// ----------------------------------------------------------------------------
+// 第八十四至八十八阶段：订阅计费 / 运费模板 / 通知渠道 / 物流轨迹
+// 规则延续：UUID 主键、Decimal 金额带 currency、租户业务表带 tenantId 索引。
+// ----------------------------------------------------------------------------
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum NotificationChannelType {
+  EMAIL
+  WEBHOOK
+  WECOM
+  DINGTALK
+  TELEGRAM
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum TrackingStatus {
+  INFO
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  EXCEPTION
+  RETURNED
+}
+
+model SubscriptionPlan {
+  id               String   @id @default(uuid()) @db.Uuid
+  code             String   @unique
+  name             String
+  maxStores        Int      @default(1) @map("max_stores")
+  maxMonthlyOrders Int      @default(100) @map("max_monthly_orders")
+  priceMonthly     Decimal  @default(0) @map("price_monthly") @db.Decimal(14, 4)
+  currency         String   @default("CNY")
+  features         Json     @default("[]")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  subscriptions TenantSubscription[]
+
+  @@map("subscription_plans")
+}
+
+model TenantSubscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @unique @map("tenant_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime           @default(now()) @map("current_period_start")
+  currentPeriodEnd   DateTime           @map("current_period_end")
+  trialEndsAt        DateTime?          @map("trial_ends_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([status, currentPeriodEnd])
+  @@map("tenant_subscriptions")
+}
+
+model FreightTemplate {
+  id                    String   @id @default(uuid()) @db.Uuid
+  tenantId              String   @map("tenant_id") @db.Uuid
+  name                  String
+  isDefault             Boolean  @default(false) @map("is_default")
+  firstWeight           Decimal  @default(1) @map("first_weight") @db.Decimal(14, 4)
+  firstPrice            Decimal  @default(0) @map("first_price") @db.Decimal(14, 4)
+  additionalWeight      Decimal  @default(1) @map("additional_weight") @db.Decimal(14, 4)
+  additionalPrice       Decimal  @default(0) @map("additional_price") @db.Decimal(14, 4)
+  freeShippingThreshold Decimal? @map("free_shipping_threshold") @db.Decimal(14, 4)
+  remoteSurcharge       Decimal  @default(0) @map("remote_surcharge") @db.Decimal(14, 4)
+  currency              String   @default("CNY")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@map("freight_templates")
+}
+
+model NotificationChannel {
+  id        String                  @id @default(uuid()) @db.Uuid
+  tenantId  String                  @map("tenant_id") @db.Uuid
+  type      NotificationChannelType
+  name      String
+  target    String
+  config    Json                    @default("{}")
+  events    Json                    @default("[]")
+  enabled   Boolean                 @default(true)
+  createdAt DateTime                @default(now()) @map("created_at")
+  updatedAt DateTime                @updatedAt @map("updated_at")
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  logs   NotificationLog[]
+
+  @@index([tenantId, enabled])
+  @@map("notification_channels")
+}
+
+model NotificationLog {
+  id        String             @id @default(uuid()) @db.Uuid
+  tenantId  String             @map("tenant_id") @db.Uuid
+  channelId String?            @map("channel_id") @db.Uuid
+  event     String
+  payload   Json
+  status    NotificationStatus @default(PENDING)
+  error     String?
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  tenant  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  channel NotificationChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([channelId])
+  @@map("notification_logs")
+}
+
+model TrackingEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  shipmentId  String         @map("shipment_id") @db.Uuid
+  status      TrackingStatus
+  description String
+  location    String?
+  occurredAt  DateTime       @map("occurred_at")
+  raw         Json?
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, occurredAt])
+  @@index([tenantId])
+  @@map("tracking_events")
+}
+
+// ----------------------------------------------------------------------------
+// 支付网关（国内微信/支付宝 + 海外卡/PayPal/Payoneer）与 1688 ISV 第三方模式开关
+// ----------------------------------------------------------------------------
+
+enum PaymentProvider {
+  WECHAT_PAY
+  ALIPAY
+  STRIPE
+  PAYPAL
+  PAYONEER
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CLOSED
+}
+
+enum IsvMode {
+  SELF_USE
+  ISV
+}
+
+model PaymentTransaction {
+  id              String          @id @default(uuid()) @db.Uuid
+  tenantId        String          @map("tenant_id") @db.Uuid
+  provider        PaymentProvider
+  outTradeNo      String          @unique @map("out_trade_no")
+  purpose         String
+  amount          Decimal         @db.Decimal(14, 4)
+  currency        String          @default("CNY")
+  status          PaymentStatus   @default(CREATED)
+  providerTradeNo String?         @map("provider_trade_no")
+  payUrl          String?         @map("pay_url")
+  raw             Json?
+  paidAt          DateTime?       @map("paid_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("payment_transactions")
+}
+
+model PlatformIsvConfig {
+  id               String   @id @default(uuid()) @db.Uuid
+  mode             IsvMode  @default(SELF_USE)
+  enabled          Boolean  @default(false)
+  appKey           String?  @map("app_key")
+  appSecretEnc     String?  @map("app_secret_enc")
+  serviceMarketUrl String?  @map("service_market_url")
+  authorizeUrl     String?  @map("authorize_url")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_isv_config")
+}

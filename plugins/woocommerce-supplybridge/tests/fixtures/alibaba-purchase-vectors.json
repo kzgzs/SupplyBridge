@@ -1,0 +1,100 @@
+{
+  "secret": "test-webhook-secret",
+  "host": "shop.example.com",
+  "path": "/wp-json/supplybridge/v1/alibaba-executor",
+  "method": "POST",
+  "cases": [
+    {
+      "name": "capabilities",
+      "storeId": "store-1",
+      "timestamp": "1700000000",
+      "nonce": "11111111-1111-1111-1111-111111111111",
+      "request": {
+        "action": "capabilities",
+        "tenantId": "tenant-1",
+        "storeId": "store-1"
+      },
+      "rawBody": "{\"action\":\"capabilities\",\"tenantId\":\"tenant-1\",\"storeId\":\"store-1\"}",
+      "expected": {
+        "bodyHash": "ba49593003b92a054e959fc39bfc481806e200eaff4d21cbc62342efc0a15c4b",
+        "canonical": "POST\n/wp-json/supplybridge/v1/alibaba-executor\nshop.example.com\ntenant-1\nstore-1\n1700000000\n11111111-1111-1111-1111-111111111111\nba49593003b92a054e959fc39bfc481806e200eaff4d21cbc62342efc0a15c4b",
+        "signature": "sha256=cc0a77586ec545fe9d1e0a1c3e57fe43bed46cb3c722d64e06e79f7ab8bb4d8b"
+      }
+    },
+    {
+      "name": "queryInventory",
+      "storeId": "store-1",
+      "timestamp": "1700000001",
+      "nonce": "22222222-2222-2222-2222-222222222222",
+      "request": {
+        "action": "queryInventory",
+        "tenantId": "tenant-1",
+        "storeId": "store-1",
+        "offerId": "offer-100",
+        "specId": null,
+        "quantity": 5
+      },
+      "rawBody": "{\"action\":\"queryInventory\",\"tenantId\":\"tenant-1\",\"storeId\":\"store-1\",\"offerId\":\"offer-100\",\"specId\":null,\"quantity\":5}",
+      "expected": {
+        "bodyHash": "4a948ac7478007e210d37e9d5de007889fba748db490a24846c0e76f6c0bbfdb",
+        "canonical": "POST\n/wp-json/supplybridge/v1/alibaba-executor\nshop.example.com\ntenant-1\nstore-1\n1700000001\n22222222-2222-2222-2222-222222222222\n4a948ac7478007e210d37e9d5de007889fba748db490a24846c0e76f6c0bbfdb",
+        "signature": "sha256=b63d03c62785c6f7dea749d3830f88add30a65ccc32ddbfc87c5e793f0fdcb5d"
+      }
+    },
+    {
+      "name": "createPurchaseOrder-general",
+      "storeId": "store-2",
+      "timestamp": "1700000002",
+      "nonce": "33333333-3333-3333-3333-333333333333",
+      "request": {
+        "action": "createPurchaseOrder",
+        "tenantId": "tenant-1",
+        "storeId": "store-2",
+        "mode": "GENERAL",
+        "idempotencyKey": "idem-1",
+        "createItems": [
+          {
+            "offerId": "offer-100",
+            "specId": "spec-1",
+            "quantity": 2
+          }
+        ]
+      },
+      "rawBody": "{\"action\":\"createPurchaseOrder\",\"tenantId\":\"tenant-1\",\"storeId\":\"store-2\",\"mode\":\"GENERAL\",\"idempotencyKey\":\"idem-1\",\"createItems\":[{\"offerId\":\"offer-100\",\"specId\":\"spec-1\",\"quantity\":2}]}",
+      "expected": {
+        "bodyHash": "e67b2e2cc71d5a0ac427fa0ee57d75ab75ba414fa0491ccdf1f0ae2518d6f95f",
+        "canonical": "POST\n/wp-json/supplybridge/v1/alibaba-executor\nshop.example.com\ntenant-1\nstore-2\n1700000002\n33333333-3333-3333-3333-333333333333\ne67b2e2cc71d5a0ac427fa0ee57d75ab75ba414fa0491ccdf1f0ae2518d6f95f",
+        "signature": "sha256=8390c83518921b1a9470dd9e3b184fe02c1e0c97e4084422ce5ef94ea0c7084b"
+      }
+    },
+    {
+      "name": "createPurchaseOrder-fenxiao",
+      "storeId": "store-2",
+      "timestamp": "1700000003",
+      "nonce": "44444444-4444-4444-4444-444444444444",
+      "request": {
+        "action": "createPurchaseOrder",
+        "tenantId": "tenant-1",
+        "storeId": "store-2",
+        "mode": "FENXIAO",
+        "idempotencyKey": "idem-2",
+        "fenxiaoRelationship": {
+          "status": "QUALIFIED"
+        },
+        "createItems": [
+          {
+            "offerId": "offer-200",
+            "specId": null,
+            "quantity": 1
+          }
+        ]
+      },
+      "rawBody": "{\"action\":\"createPurchaseOrder\",\"tenantId\":\"tenant-1\",\"storeId\":\"store-2\",\"mode\":\"FENXIAO\",\"idempotencyKey\":\"idem-2\",\"fenxiaoRelationship\":{\"status\":\"QUALIFIED\"},\"createItems\":[{\"offerId\":\"offer-200\",\"specId\":null,\"quantity\":1}]}",
+      "expected": {
+        "bodyHash": "6d8aacfe797ee6b43d461bcf18cac259a05bcbaa8a099fe3b661691d60aa8d0c",
+        "canonical": "POST\n/wp-json/supplybridge/v1/alibaba-executor\nshop.example.com\ntenant-1\nstore-2\n1700000003\n44444444-4444-4444-4444-444444444444\n6d8aacfe797ee6b43d461bcf18cac259a05bcbaa8a099fe3b661691d60aa8d0c",
+        "signature": "sha256=9d77401e4ec7c8d2d2b36ab2d1460492c3124735bf2c123c433b0529d47ce260"
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+# SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+# REBUILT (Route B) — 依据：apps/api/Dockerfile 构建上下文（monorepo 根）、.gitignore、
+# 「镜像不含 .env/密钥」注释。原文件事故清零，按契约重写。
+node_modules
+**/node_modules
+**/dist
+# web 镜像需要 COPY apps/web/dist，必须保留（api 的 dist 在镜像内构建，不受影响）
+!apps/web/dist
+!apps/web/dist/**
+.git
+.github
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+backups
+recovery
+evidence
+**/*.log
+**/coverage
+**/.phpunit.cache
+plugins/woocommerce-supplybridge/vendor
+plugins/woocommerce-supplybridge/*.sql
+tools/composer.phar
+docs
+**/.DS_Store

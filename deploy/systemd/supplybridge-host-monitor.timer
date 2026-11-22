@@ -1,0 +1,13 @@
+# REBUILT (Route B) — 依据：supplybridge-host-monitor.service、docs/deployment/host-monitoring.md。
+# 原文件事故清零，按契约重写。每 5 分钟巡检一次，开机后 2 分钟首巡。
+[Unit]
+Description=周期运行 SupplyBridge 宿主机健康巡检
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=supplybridge-host-monitor.service
+
+[Install]
+WantedBy=timers.target
