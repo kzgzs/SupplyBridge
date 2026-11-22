@@ -1,0 +1,14 @@
+# REBUILT (Route B) — 依据：scripts/deployment/check-docker-host-health.sh、
+# deploy/host-monitoring.env.example、docs/deployment/host-monitoring.md。原文件事故清零，按契约重写。
+[Unit]
+Description=SupplyBridge 宿主机与 Docker 栈健康巡检
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/supplybridge/host-monitoring.env
+ExecStart=/opt/supplybridge/scripts/deployment/check-docker-host-health.sh
+# 巡检退出码 1=告警 2=严重，均视为成功执行（不触发 systemd 失败重启），由日志/告警渠道消费
+SuccessExitStatus=0 1 2
+User=root

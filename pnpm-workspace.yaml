@@ -1,0 +1,13 @@
+# SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+allowBuilds:
+  msgpackr-extract: true
+  '@swc/core': true
+  esbuild: true
+  prisma: true
+  '@prisma/engines': true
+  '@prisma/client': true
+  '@prisma/fetch-engine': true

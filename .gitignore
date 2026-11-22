@@ -1,0 +1,63 @@
+# SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 构建产物
+dist/
+build/
+*.tsbuildinfo
+
+# 环境变量（含密钥，禁止提交）
+.env
+.env.local
+.env.*.local
+
+# 日志
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# 测试 / 覆盖率
+coverage/
+test-results/
+playwright-report/
+
+# Prisma
+prisma/dev.db
+
+# 临时文件
+*.tmp
+*.bak
+phase-plan.*
+blueprint.html
+
+tools/composer.phar
+tools/*-output.json
+
+# Composer / PHPUnit
+tools/composer-setup.php
+.phpunit.cache
+
+# 恢复过程 / 损坏证据 / 内部产物（不入库，保持仓库干净）
+recovery/
+*.damaged-evidence
+vendor.damaged-evidence/
+plugins/woocommerce-supplybridge/vendor/
+*_mysql_data_*.sql
+
+# AI / IDE 平台配置（不入库）
+.trae/
+.codex/
+.qoder/
+.cursor/
+.cursorrules
