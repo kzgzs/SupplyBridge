@@ -3,6 +3,7 @@
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { growthApi } from '../../api/growth';
+import HelpTip from '../../components/HelpTip.vue';
 
 const providers = ref<Array<Record<string, unknown>>>([]);
 const txs = ref<Array<Record<string, unknown>>>([]);
@@ -29,6 +30,15 @@ onMounted(load);
 
 <template>
   <div>
+    <HelpTip title="支付渠道申请与沙箱联调（先沙箱后真实）" anchor="payments">
+      <p>商户号开通<b>免费</b>，按交易抽费率（微信/支付宝约 0.6%，Stripe/PayPal 按笔）。申请后在服务器 .env 配凭据：</p>
+      <pre>WECHAT_PAY_MCH_ID / WECHAT_PAY_API_V3_KEY / WECHAT_PAY_APP_ID
+ALIPAY_APP_ID / ALIPAY_PRIVATE_KEY / ALIPAY_PUBLIC_KEY
+STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET
+PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET</pre>
+      <p>三态门控：配凭据=live；<code>PAYMENTS_SANDBOX=1</code>=沙箱演示；都没有=失败关闭。
+      回调必须公网 HTTPS。验证：创建 0.01 元测试单 → 回调 PAID → 订阅自动续费；正式凭据配好后关闭沙箱。</p>
+    </HelpTip>
     <el-card header="支付渠道（国内微信/支付宝 + 海外卡/PayPal/Payoneer）">
       <el-table :data="providers" size="small">
         <el-table-column prop="provider" label="渠道" />

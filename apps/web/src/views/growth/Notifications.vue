@@ -3,6 +3,7 @@
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { growthApi } from '../../api/growth';
+import HelpTip from '../../components/HelpTip.vue';
 
 const channels = ref<Array<Record<string, unknown>>>([]);
 const logs = ref<Array<Record<string, unknown>>>([]);
@@ -26,6 +27,12 @@ onMounted(load);
 
 <template>
   <div>
+    <HelpTip title="免费接入企微/钉钉群告警（建议第一个开通）" anchor="notifications">
+      <p>① 企微群「添加群机器人」/ 钉钉群「自定义机器人」，复制 webhook。② 下方新增渠道，例子：</p>
+      <pre>类型 WECOM   目标 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx   事件留空=全部
+类型 WEBHOOK 目标 https://你的接收端/hook   事件 purchase.failed,outbox.dead</pre>
+      <p>③ 服务器 .env 置 <code>NOTIFICATIONS_LIVE=1</code> 并重启 api 才真实外呼（默认离线只记日志，状态如实标注）。④ 点「发送测试告警」验收。</p>
+    </HelpTip>
     <el-card header="新增通知渠道">
       <el-form inline>
         <el-form-item label="类型">

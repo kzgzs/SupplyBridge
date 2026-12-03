@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { integrationsApi, type GateStatus, type IntegrationAccount } from '../../api/integrations';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
+import HelpTip from '../../components/HelpTip.vue';
 import {
   accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
   hasEncryptedCredentials, liveProcurementLabel,
@@ -55,6 +56,18 @@ onMounted(load);
 <template>
   <div>
     <el-page-header content="1688 连接状态（只读）" />
+    <HelpTip title="商城绑定与 1688 自用接入（自有服务器，不上架服务市场）" anchor="store" style="margin-top: 12px">
+      <p><b>第一步：绑定商城。</b>创建商店后把 5 项参数填进站长自己 WP 的 SupplyBridge 插件设置页：</p>
+      <pre>saas_url        = https://sb.你的域名.com
+tenant_id       = 控制台租户 ID
+store_id        = 控制台商店 ID
+api_key         = 控制台生成（安全风控页可轮换）
+webhook_secret  = 控制台生成（推单签名密钥）</pre>
+      <p><b>第二步：接 1688（二选一）。</b>路 A：下方「账号绑定」按商店填站长自己的 AppKey/AppSecret/accessToken（加密存库）；
+      路 B：服务器 .env 配 <code>ALIBABA_1688_APP_KEY/APP_SECRET/REDIRECT_URI</code> 后走 OAuth 授权。</p>
+      <p>注意：1688 API 能力按「解决方案」订购制收费，自用走自用入驻（跨境 VIP / 铺货分销），<b>不需要 ISV 资质</b>。
+      没凭据时只能 MOCK，界面会明示。配置完用「订单预览」试算一单验证链路。</p>
+    </HelpTip>
     <el-space style="margin: 16px 0">
       <el-button :loading="loading" @click="load">刷新状态</el-button>
       <el-alert v-if="loadError" :title="`状态加载失败：${loadError}`" type="error" :closable="false" style="padding: 2px 12px" />
