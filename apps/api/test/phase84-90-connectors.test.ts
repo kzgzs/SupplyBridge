@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OfficialAlibaba1688Connector, signAopRequest, buildAopUrlPath } from '../src/connectors/official-alibaba-1688.connector';
 import { ManualStorefrontConnector, GenericWebhookStorefrontConnector, ShopifyStorefrontConnector, getStorefrontConnector } from '../src/connectors/storefront-connectors';
+import { PddStorefrontConnector, TaobaoStorefrontConnector, TikTokShopStorefrontConnector } from '../src/connectors/marketplace-connectors';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -89,6 +90,9 @@ describe('多平台 storefront 连接器', () => {
   it('平台路由', () => {
     expect(getStorefrontConnector('SHOPIFY')).toBeInstanceOf(ShopifyStorefrontConnector);
     expect(getStorefrontConnector('WOOCOMMERCE')).toBeInstanceOf(GenericWebhookStorefrontConnector);
-    expect(getStorefrontConnector('TIKTOK')).toBeInstanceOf(ManualStorefrontConnector);
+    expect(getStorefrontConnector('TIKTOK')).toBeInstanceOf(TikTokShopStorefrontConnector);
+    expect(getStorefrontConnector('TAOBAO')).toBeInstanceOf(TaobaoStorefrontConnector);
+    expect(getStorefrontConnector('PDD')).toBeInstanceOf(PddStorefrontConnector);
+    expect(getStorefrontConnector('UNKNOWN_PLATFORM')).toBeInstanceOf(ManualStorefrontConnector);
   });
 });

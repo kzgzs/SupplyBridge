@@ -298,6 +298,10 @@ model Tenant {
   notificationLogs               NotificationLog[]
   trackingEvents                 TrackingEvent[]
   paymentTransactions            PaymentTransaction[]
+  // 第九十一/九十二阶段：开放 API Key / 事件订阅 / 开放事件投递日志
+  openApiKeys                    OpenApiKey[]
+  eventSubscriptions             EventSubscription[]
+  openApiDeliveries              OpenApiDelivery[]
 
   @@map("tenants")
 }
@@ -1391,4 +1395,59 @@ model PlatformIsvConfig {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("platform_isv_config")
+}
+
+// ===== 第九十一/九十二阶段：开放 API / 事件订阅 =====
+
+enum OpenApiKeyStatus {
+  ACTIVE
+  REVOKED
+}
+
+model OpenApiKey {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  name       String
+  keyPrefix  String           @map("key_prefix")
+  keyHash    String           @unique @map("key_hash")
+  status     OpenApiKeyStatus @default(ACTIVE)
+  lastUsedAt DateTime?        @map("last_used_at")
+  revokedAt  DateTime?        @map("revoked_at")
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("open_api_keys")
+}
+
+model EventSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  url       String
+  events    Json     @default("[]")
+  secret    String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, enabled])
+  @@map("event_subscriptions")
+}
+
+model OpenApiDelivery {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  event          String
+  status         String
+  error          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("open_api_deliveries")
 }

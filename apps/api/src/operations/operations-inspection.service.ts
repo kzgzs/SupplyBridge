@@ -240,6 +240,14 @@ export class OperationsInspectionService {
   recoverOutbox(user: AccessTokenPayload, outboxId: string) {
     return this.outboxRecovery.recover(user, outboxId);
   }
+
+  deadLetters(user: AccessTokenPayload) {
+    return this.outboxRecovery.listDead(user);
+  }
+
+  replayDeadLetter(user: AccessTokenPayload, outboxId: string) {
+    return this.outboxRecovery.replayDead(user, outboxId);
+  }
   private async findStatusMismatches(user: AccessTokenPayload) {
     const orders = await this.prisma.order.findMany({
       where: { tenantId: user.tenantId },

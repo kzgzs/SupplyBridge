@@ -43,4 +43,30 @@ export class InsightsService {
     }
     return out.sort((a, b) => (b.score as number) - (a.score as number));
   }
+
+  /** 第九十二阶段：评分联动铺货优先级。供货商品按所属供应商评分降序排列，
+   *  同分按进货价升序；评分/等级随行返回，供铺货界面直接消费。 */
+  async listingPriority(tenantId: string) {
+    const scores = await this.supplierScorecard(tenantId);
+    const byId = new Map(scores.map((s) => [s.supplierId as string, s]));
+    const products = await this.prisma.supplierProduct.findMany({
+      where: { tenantId, isActive: true },
+      select: { id: true, title: true, supplierId: true, costPrice: true, currency: true },
+    });
+    return products
+      .map((p) => {
+        const s = byId.get(p.supplierId);
+        return {
+          supplierProductId: p.id,
+          title: p.title,
+          supplierId: p.supplierId,
+          supplierName: s?.name ?? null,
+          costPrice: p.costPrice,
+          currency: p.currency,
+          supplierScore: (s?.score as number | undefined) ?? 0,
+          supplierGrade: (s?.grade as string | undefined) ?? 'D',
+        };
+      })
+      .sort((a, b) => b.supplierScore - a.supplierScore || Number(a.costPrice) - Number(b.costPrice));
+  }
 }
