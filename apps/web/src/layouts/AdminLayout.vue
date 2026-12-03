@@ -34,6 +34,7 @@ async function logout() {
         <el-menu-item index="/supplier-products">供货商品</el-menu-item>
         <el-menu-item index="/inventory">库存</el-menu-item>
         <el-menu-item index="/mappings">商品映射</el-menu-item>
+        <el-menu-item index="/integrations">商城与连接</el-menu-item>
         <el-menu-item index="/reports">利润报表</el-menu-item>
         <el-menu-item index="/pricing">智能定价</el-menu-item>
         <el-menu-item index="/freight">运费模板</el-menu-item>
@@ -44,6 +45,7 @@ async function logout() {
         <el-menu-item index="/payments">支付收款</el-menu-item>
         <el-menu-item v-if="auth.activeMembership?.role === 'MERCHANT_ADMIN'" index="/security">安全风控</el-menu-item>
         <el-menu-item v-if="auth.activeMembership?.role === 'MERCHANT_ADMIN'" index="/members">成员权限</el-menu-item>
+        <el-menu-item index="/help">使用教程</el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>

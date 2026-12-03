@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
+import HelpTip from '../../components/HelpTip.vue';
 
 const auth = useAuthStore();
 const plans = ref<Array<Record<string, unknown>>>([]);
@@ -41,6 +42,11 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
 
 <template>
   <div>
+    <HelpTip title="自用模式说明：保持 SELF_USE，无需服务市场上架" anchor="overview">
+      <p>本项目跑在你自己的服务器：站长用自己的 1688 账号，平台只做管道。下方 ISV 卡片<b>保持 SELF_USE 即可</b>，
+      不需要申请 1688 服务市场入驻/ISV 资质。1688 API 走「自用入驻 + 解决方案订购」（见「商城与连接」页教程）。</p>
+      <p>向站长收服务费：先在「支付收款」页配沙箱验证 0.01 元测试单 → PAID → 自动续费，再换真实商户凭据。</p>
+    </HelpTip>
     <el-card header="我的订阅">
       <template v-if="sub">
         <p>套餐：{{ (sub.plan as Record<string, unknown>)?.name }} ｜ 状态：{{ sub.status }} ｜ 到期：{{ sub.currentPeriodEnd }}</p>
