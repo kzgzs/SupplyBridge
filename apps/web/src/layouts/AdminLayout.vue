@@ -74,4 +74,12 @@ async function logout() {
 .logo { height: 56px; display: grid; place-items: center; color: white; font-weight: 700; letter-spacing: .5px; }
 .header { display: flex; align-items: center; justify-content: space-between; background: #fff; border-bottom: 1px solid #e5e7eb; }
 .user { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+/* 当前页菜单常亮：鼠标移开后仍能看到自己在哪一页 */
+.aside :deep(.el-menu-item.is-active) {
+  background: #2563eb !important;
+  color: #fff !important;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 #7dd3fc;
+}
+.aside :deep(.el-menu-item:hover) { background: #1e3a8a !important; }
 </style>
