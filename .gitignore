@@ -64,3 +64,6 @@ plugins/woocommerce-supplybridge/vendor/
 
 # 本地 WP 测试库导出（数据文件不入库）
 plugins/woocommerce-supplybridge/wordpress_local_*.sql
+
+# 部署打包产物
+supplybridge-deploy.zip
