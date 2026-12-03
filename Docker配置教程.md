@@ -22,14 +22,26 @@
 
 ## 第三步：把项目代码放到服务器
 
-1. 宝塔「文件」菜单，进入 `/www/wwwroot/`，新建文件夹 `supplybridge`。
-2. 把整个项目传上去（压缩包上传后解压，或用宝塔终端执行：）
+**国内服务器大概率连不上 GitHub**（报 `unable to access ... Failure when receiving data`），所以推荐用上传方式：
+
+1. 在你自己的电脑上拿到项目压缩包（项目根目录执行 `git archive --format=zip -o supplybridge-deploy.zip HEAD`，或直接用现成的 supplybridge-deploy.zip）。
+2. 宝塔「文件」进入 `/www/wwwroot/`，点「上传」把 zip 传上去。
+3. 右键 zip →「解压」，解压到 `/www/wwwroot/supplybridge`（保证解压后 `/www/wwwroot/supplybridge/deploy/` 这一层存在，别多套一层文件夹）。
+
+能直连 GitHub 的机器也可以用命令：
 
 ```bash
 cd /www/wwwroot && git clone https://github.com/kzgzs/SupplyBridge.git supplybridge
 ```
 
-3. **注意**：必须是完整项目文件夹，不能只传一部分——打包时要用到里面的公共代码和依赖清单。
+连不上时可试镜像加速前缀（可用性随时间变化，不行就换上传方式）：
+
+```bash
+cd /www/wwwroot && git clone https://gitclone.com/github.com/kzgzs/SupplyBridge.git supplybridge
+```
+
+**注意**：必须是完整项目文件夹，不能只传一部分——打包时要用到里面的公共代码和依赖清单。
+以后更新版本：上传新 zip 覆盖解压即可（`.env` 是你自己建的，不在包里，不会被覆盖）。
 
 ## 第四步：填密码和钥匙（最关键，别跳过）
 
@@ -117,7 +129,7 @@ docker exec -i -e ADMIN_EMAIL=你的邮箱 -e ADMIN_PASSWORD='你的强密码至
 | 看运行状态 | Docker → 容器，看是否都在运行、healthy |
 | 看出错原因 | Docker → 容器 → 点对应容器的「日志」 |
 | 重启某个箱子 | 容器列表点「重启」 |
-| 更新代码后生效 | 终端：`cd /www/wwwroot/supplybridge && git pull && docker compose -f deploy/compose.production.yml --env-file deploy/.env up -d --build`，如有新表再跑第六步 |
+| 更新代码后生效 | 能连 GitHub：`cd /www/wwwroot/supplybridge && git pull && docker compose -f deploy/compose.production.yml --env-file deploy/.env up -d --build`；上传方式：新 zip 覆盖解压后执行同一条 compose 命令。如有新表再跑第六步 |
 | 备份数据库 | 终端：`docker exec supplybridge-postgres pg_dump -U supplybridge supplybridge > /www/backup/sb-$(date +%F).sql`（建议宝塔「计划任务」每天自动跑） |
 | 恢复数据库 | `docker exec -i supplybridge-postgres psql -U supplybridge supplybridge < 备份文件.sql` |
 
