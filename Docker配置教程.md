@@ -46,7 +46,7 @@ cd /www/wwwroot && git clone https://github.com/kzgzs/SupplyBridge.git supplybri
 | `CORS_ORIGINS=`          | 控制台地址，如 `https://sb.你的域名.com`（没配域名先填 `http://服务器IP:8080`） | **必填**，缺失后端拒绝启动、容器反复重启       |
 | `HTTP_PORT=80`           | **改成 8080**                                               | 宝塔自己占了 80，我们让到 8080，后面用域名转过来 |
 
-可选：`SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS`（邮箱验证码真实发信用，如 QQ 邮箱 `smtp.qq.com` + 授权码）。不填也能用，验证码会直接显示在页面上。
+可选：系统邮箱（发验证码用）——超管登录后台「平台设置 → 系统邮箱」直接填 SMTP（如 QQ 邮箱 smtp.qq.com + 授权码），密码加密存库，不用改 `.env`；也可在 `.env` 填 `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS` 作兜底。两者都不配则为离线模式，验证码直接显示在页面上。
 
 4. 随机串怎么生成？宝塔「终端」里执行下面 4 条，**每条的输出各归各行**（每次输出都不一样，别复用同一串）：
 

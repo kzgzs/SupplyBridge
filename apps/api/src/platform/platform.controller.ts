@@ -47,4 +47,10 @@ export class PlatformController {
   clearCache(@CurrentUser() user: AccessTokenPayload) {
     return this.platform.clearCache(user.sub);
   }
+
+  @Roles('PLATFORM_ADMIN')
+  @Post('smtp-test')
+  smtpTest(@CurrentUser() user: AccessTokenPayload) {
+    return this.platform.testSmtp(user.sub);
+  }
 }
