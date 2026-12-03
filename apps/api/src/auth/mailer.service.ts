@@ -2,30 +2,35 @@
 import { Injectable } from '@nestjs/common';
 import nodemailer from 'nodemailer';
 
-/** SMTP 邮件发送（邮箱验证码用）。
- *  配置 SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS/SMTP_FROM 后真实发送；
- *  未配置时为离线模式（与通知/物流的 OFFLINE 哲学一致），由调用方如实标注。 */
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  user?: string | null;
+  pass?: string | null;
+  from?: string | null;
+}
+
+/** SMTP 邮件发送（邮箱验证码/平台邮件用）。
+ *  优先使用超管在后台配置的系统邮箱（DB），未配置时回退 .env 的 SMTP_*；
+ *  两者都没有则为离线模式（与通知/物流的 OFFLINE 哲学一致），由调用方如实标注。 */
 @Injectable()
 export class MailerService {
-  isLive(): boolean {
-    return Boolean(process.env.SMTP_HOST);
+  isLive(cfg?: SmtpConfig | null): boolean {
+    return Boolean(cfg?.host || process.env.SMTP_HOST);
   }
 
-  async send(to: string, subject: string, text: string): Promise<void> {
-    const port = Number(process.env.SMTP_PORT ?? 465);
+  async send(to: string, subject: string, text: string, cfg?: SmtpConfig | null): Promise<void> {
+    const host = cfg?.host || process.env.SMTP_HOST;
+    const port = cfg?.host ? cfg.port : Number(process.env.SMTP_PORT ?? 465);
+    const user = cfg?.host ? (cfg.user ?? undefined) : process.env.SMTP_USER;
+    const pass = cfg?.host ? (cfg.pass ?? undefined) : process.env.SMTP_PASS;
+    const from = (cfg?.host ? cfg.from : null) || process.env.SMTP_FROM || user;
     const transport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
+      host,
       port,
       secure: port === 465,
-      auth: process.env.SMTP_USER
-        ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? '' }
-        : undefined,
+      auth: user ? { user, pass: pass ?? '' } : undefined,
     });
-    await transport.sendMail({
-      from: process.env.SMTP_FROM ?? process.env.SMTP_USER,
-      to,
-      subject,
-      text,
-    });
+    await transport.sendMail({ from, to, subject, text });
   }
 }

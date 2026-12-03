@@ -25,7 +25,7 @@ const captcha = new CaptchaService(redis);
 const auth = new AuthService(prisma, passwords, tokens, limiter, captcha);
 const mailer = new MailerService();
 const profile = new ProfileService(prisma, redis, mailer);
-const platform = new PlatformService(prisma, redis, passwords);
+const platform = new PlatformService(prisma, redis, passwords, mailer);
 
 const suffix = `${Date.now()}-${randomBytes(2).toString('hex')}`;
 const createdUserIds: string[] = [];
@@ -47,6 +47,8 @@ async function captchaPair() {
 
 beforeAll(async () => {
   delete process.env.SMTP_HOST; // 邮箱验证走离线模式
+  // 根 .env 未必含凭据加密密钥（本地容器经 docker env 注入）；测试自备 32 字节密钥
+  process.env.OAUTH_CREDENTIALS_KEY ??= Buffer.alloc(32, 7).toString('base64');
   const actor = await prisma.user.create({
     data: { email: `p93-actor-${suffix}@demo.test`, name: '平台管理员', status: 'ACTIVE', passwordHash: await passwords.hash('ActorPass12345') },
   });
@@ -206,5 +208,46 @@ describe('租户资料与邮箱验证', () => {
     const r = await profile.verifyEmail(uid(), code!);
     expect(r.emailVerifiedAt).toBeTruthy();
     await expect(profile.sendEmailCode(uid())).rejects.toThrow('已验证');
+  });
+});
+
+describe('系统邮箱（后台 SMTP 配置）', () => {
+  let smtpUserId = '';
+
+  beforeAll(async () => {
+    const u = await prisma.user.create({
+      data: { email: `p93-smtp-${suffix}@demo.test`, status: 'ACTIVE', passwordHash: 'x' },
+    });
+    smtpUserId = u.id;
+    createdUserIds.push(u.id);
+  });
+
+  it('保存 SMTP：密码加密存储、接口不回显明文、公开设置不泄露', async () => {
+    await platform.updateSettings(
+      { smtpHost: 'smtp.invalid.example', smtpPort: 465, smtpUser: 'noreply@example.com', smtpPass: 'FakeAuthCode123', smtpFrom: 'noreply@example.com' },
+      createdUserIds[0],
+    );
+    const s = await platform.getSettings();
+    expect(s.smtpHost).toBe('smtp.invalid.example');
+    expect(s.hasSmtpPass).toBe(true);
+    expect((s as Record<string, unknown>).smtpPassEnc).toBeUndefined();
+    const pub = await platform.publicSettings();
+    expect(Object.keys(pub).some((k) => k.toLowerCase().includes('smtp'))).toBe(false);
+    const raw = await prisma.platformSetting.findFirst();
+    expect(raw!.smtpPassEnc).toBeTruthy();
+    expect(raw!.smtpPassEnc).not.toContain('FakeAuthCode123');
+  });
+
+  it('DB 配置优先：发码走真实发送路径（假主机发送失败如实报错，而非离线返回码）', async () => {
+    await expect(profile.sendEmailCode(smtpUserId)).rejects.toThrow('邮件发送失败');
+  });
+
+  it('清除 host 后回退离线模式；未配置时测试邮件被拒', async () => {
+    await platform.updateSettings({ smtpHost: '' }, createdUserIds[0]);
+    const r = await profile.sendEmailCode(smtpUserId);
+    expect(r.delivered).toBe(false);
+    expect(r.offlineCode).toMatch(/^\d{6}$/);
+    delete process.env.SMTP_HOST;
+    await expect(platform.testSmtp(createdUserIds[0])).rejects.toThrow('未配置系统邮箱');
   });
 });

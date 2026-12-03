@@ -1412,6 +1412,12 @@ model PlatformSetting {
   seoTitle            String?  @map("seo_title")
   seoKeywords         String?  @map("seo_keywords")
   seoDescription      String?  @map("seo_description")
+  // 系统邮箱（平台发件 SMTP，超管后台可配；密码加密存储；.env 作兜底）
+  smtpHost            String?  @map("smtp_host")
+  smtpPort            Int      @default(465) @map("smtp_port")
+  smtpUser            String?  @map("smtp_user")
+  smtpPassEnc         String?  @map("smtp_pass_enc")
+  smtpFrom            String?  @map("smtp_from")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")

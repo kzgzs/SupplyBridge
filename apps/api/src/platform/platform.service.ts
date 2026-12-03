@@ -3,6 +3,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { PasswordService } from '../auth/password.service';
+import { MailerService } from '../auth/mailer.service';
+import { encryptCredential } from '../common/credential-crypto';
+import { resolveSmtpConfig } from '../common/smtp-config';
 import type { CreateTenantDto, UpdatePlatformSettingsDto } from './dto/platform.dto';
 
 /** 平台级设置与运营（仅 PLATFORM_ADMIN）：
@@ -15,14 +18,20 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
     private readonly passwords: PasswordService,
+    private readonly mailer: MailerService,
   ) {}
 
   private readonly CACHE_PREFIXES = ['cache:*', 'sb:cache:*'];
 
-  async getSettings() {
+  private async rawSettings() {
     let row = await this.prisma.platformSetting.findFirst();
     if (!row) row = await this.prisma.platformSetting.create({ data: {} });
     return row;
+  }
+
+  async getSettings() {
+    const row = await this.rawSettings();
+    return { ...row, smtpPassEnc: undefined, hasSmtpPass: Boolean(row.smtpPassEnc) };
   }
 
   /** 公开设置：登录页与 SEO 注入使用，不含任何敏感信息。 */
@@ -37,20 +46,36 @@ export class PlatformService {
   }
 
   async updateSettings(dto: UpdatePlatformSettingsDto, actorId: string) {
-    const cur = await this.getSettings();
-    const row = await this.prisma.platformSetting.update({
-      where: { id: cur.id },
-      data: {
-        registrationEnabled: dto.registrationEnabled ?? cur.registrationEnabled,
-        seoTitle: dto.seoTitle ?? cur.seoTitle,
-        seoKeywords: dto.seoKeywords ?? cur.seoKeywords,
-        seoDescription: dto.seoDescription ?? cur.seoDescription,
-      },
-    });
+    const cur = await this.rawSettings();
+    const data: Record<string, unknown> = {
+      registrationEnabled: dto.registrationEnabled ?? cur.registrationEnabled,
+      seoTitle: dto.seoTitle ?? cur.seoTitle,
+      seoKeywords: dto.seoKeywords ?? cur.seoKeywords,
+      seoDescription: dto.seoDescription ?? cur.seoDescription,
+      smtpHost: dto.smtpHost !== undefined ? (dto.smtpHost || null) : cur.smtpHost,
+      smtpPort: dto.smtpPort ?? cur.smtpPort,
+      smtpUser: dto.smtpUser !== undefined ? (dto.smtpUser || null) : cur.smtpUser,
+      smtpFrom: dto.smtpFrom !== undefined ? (dto.smtpFrom || null) : cur.smtpFrom,
+    };
+    // 密码：不传=保持；非空=替换（加密存储）；空串=保持（前端约定留空不修改）
+    if (dto.smtpPass) data.smtpPassEnc = encryptCredential(dto.smtpPass);
+    const row = await this.prisma.platformSetting.update({ where: { id: cur.id }, data });
     await this.prisma.auditLog.create({
-      data: { actorId, action: 'platform.settings.update', resourceType: 'platform_settings', targetId: row.id, metadata: { registrationEnabled: row.registrationEnabled } },
+      data: { actorId, action: 'platform.settings.update', resourceType: 'platform_settings', targetId: row.id, metadata: { registrationEnabled: row.registrationEnabled, smtpHost: row.smtpHost } },
     });
-    return row;
+    return this.getSettings();
+  }
+
+  /** 系统邮箱配置自检：向当前超管邮箱发一封测试邮件。 */
+  async testSmtp(actorId: string) {
+    const cfg = await resolveSmtpConfig(this.prisma);
+    if (!this.mailer.isLive(cfg)) throw new BadRequestException('未配置系统邮箱 SMTP（后台或 .env 均未配置）');
+    const actor = await this.prisma.user.findUniqueOrThrow({ where: { id: actorId } });
+    await this.mailer.send(actor.email, 'SupplyBridge 系统邮箱测试', '这是一封测试邮件，收到说明系统邮箱 SMTP 配置正确。', cfg);
+    await this.prisma.auditLog.create({
+      data: { actorId, action: 'platform.smtp.test', resourceType: 'platform_settings', metadata: { to: actor.email } },
+    });
+    return { sent: true, to: actor.email };
   }
 
   /** 超管创建租户及其管理员账号（注册关闭时的唯一开户通道）。 */

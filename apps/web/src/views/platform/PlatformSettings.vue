@@ -5,6 +5,9 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { http } from '../../api/http';
 
 const settings = reactive({ registrationEnabled: false, seoTitle: '', seoKeywords: '', seoDescription: '' });
+const smtp = reactive({ host: '', port: 465, user: '', pass: '', from: '', configured: false });
+const savingSmtp = ref(false);
+const testingSmtp = ref(false);
 const savingSettings = ref(false);
 const tenants = ref<Array<{ id: string; name: string; status: string; createdAt: string; memberCount: number; adminEmails: string[] }>>([]);
 const creating = ref(false);
@@ -17,6 +20,12 @@ async function loadSettings() {
   settings.seoTitle = data.seoTitle ?? '';
   settings.seoKeywords = data.seoKeywords ?? '';
   settings.seoDescription = data.seoDescription ?? '';
+  smtp.host = data.smtpHost ?? '';
+  smtp.port = data.smtpPort ?? 465;
+  smtp.user = data.smtpUser ?? '';
+  smtp.from = data.smtpFrom ?? '';
+  smtp.configured = Boolean(data.smtpHost);
+  smtp.pass = '';
 }
 
 async function loadTenants() {
@@ -52,6 +61,37 @@ async function saveSettings() {
     ElMessage.error(e instanceof Error ? e.message : String(e));
   } finally {
     savingSettings.value = false;
+  }
+}
+
+async function saveSmtp() {
+  savingSmtp.value = true;
+  try {
+    await http.put('/platform/settings', {
+      smtpHost: smtp.host,
+      smtpPort: Number(smtp.port) || 465,
+      smtpUser: smtp.user,
+      smtpFrom: smtp.from,
+      ...(smtp.pass ? { smtpPass: smtp.pass } : {}),
+    });
+    ElMessage.success(smtp.host ? '系统邮箱已保存，可发测试邮件验证' : '已清除后台 SMTP 配置（回退 .env 或离线模式）');
+    await loadSettings();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    savingSmtp.value = false;
+  }
+}
+
+async function testSmtp() {
+  testingSmtp.value = true;
+  try {
+    const { data } = await http.post('/platform/smtp-test');
+    ElMessage.success(`测试邮件已发往 ${data.to}，请查收`);
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    testingSmtp.value = false;
   }
 }
 
@@ -163,6 +203,37 @@ async function clearCache() {
         </el-form-item>
       </el-form>
       <el-button type="primary" :loading="savingSettings" @click="saveSettings">保存设置</el-button>
+    </el-card>
+
+    <el-card class="block">
+      <template #header>
+        系统邮箱（平台发件 SMTP）
+        <el-tag v-if="smtp.configured" type="success" size="small" style="margin-left: 8px">已配置</el-tag>
+        <el-tag v-else type="info" size="small" style="margin-left: 8px">未配置（离线模式）</el-tag>
+      </template>
+      <p class="tip" style="margin: 0 0 12px">
+        全平台共用一个发件邮箱，用于给租户发邮箱验证码等平台邮件；租户无需自行配置。
+        例：QQ 邮箱 smtp.qq.com / 465 / 你的邮箱 / 授权码。密码加密存储；留空保存 host 可清除配置回退 .env。
+      </p>
+      <el-form label-width="120px" class="create-form">
+        <el-form-item label="SMTP 服务器">
+          <el-input v-model="smtp.host" placeholder="如 smtp.qq.com（清空则停用后台配置）" />
+        </el-form-item>
+        <el-form-item label="端口">
+          <el-input v-model.number="smtp.port" placeholder="465（SSL）或 587" />
+        </el-form-item>
+        <el-form-item label="发件邮箱账号">
+          <el-input v-model="smtp.user" placeholder="如 noreply@你的域名.com" />
+        </el-form-item>
+        <el-form-item label="密码/授权码">
+          <el-input v-model="smtp.pass" type="password" show-password :placeholder="smtp.configured ? '已保存，留空则不修改' : 'SMTP 密码或授权码'" />
+        </el-form-item>
+        <el-form-item label="发件人显示">
+          <el-input v-model="smtp.from" placeholder="选填，默认同发件邮箱账号" />
+        </el-form-item>
+        <el-button type="primary" :loading="savingSmtp" @click="saveSmtp">保存系统邮箱</el-button>
+        <el-button :loading="testingSmtp" @click="testSmtp">发测试邮件到我邮箱</el-button>
+      </el-form>
     </el-card>
 
     <el-card class="block">

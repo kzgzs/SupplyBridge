@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { MailerService } from './mailer.service';
+import { resolveSmtpConfig } from '../common/smtp-config';
 import type { UpdateProfileDto } from './dto/auth.dto';
 
 const CODE_TTL_SECONDS = 600;
@@ -60,9 +61,10 @@ export class ProfileService {
     const code = String(randomInt(100000, 1000000));
     await this.redis.client.set(this.codeKey(userId), code, 'EX', CODE_TTL_SECONDS);
 
-    if (this.mailer.isLive()) {
+    const smtp = await resolveSmtpConfig(this.prisma);
+    if (this.mailer.isLive(smtp)) {
       try {
-        await this.mailer.send(user.email, 'SupplyBridge 邮箱验证码', `您的邮箱验证码为 ${code}，10 分钟内有效。如非本人操作请忽略。`);
+        await this.mailer.send(user.email, 'SupplyBridge 邮箱验证码', `您的邮箱验证码为 ${code}，10 分钟内有效。如非本人操作请忽略。`, smtp);
       } catch (e) {
         await this.redis.client.del(this.cooldownKey(userId));
         throw new BadRequestException(`邮件发送失败：${e instanceof Error ? e.message : String(e)}`);
