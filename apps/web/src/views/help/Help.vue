@@ -44,8 +44,11 @@ docker compose -f deploy/compose.production.yml up -d --build</pre>
       <ul>
         <li>域名解析 + SSL：支付回调、1688 OAuth 回跳都要求公网 HTTPS。</li>
         <li>必改：<code>POSTGRES_PASSWORD</code>、<code>REDIS_PASSWORD</code>、<code>JWT_SECRET</code>（≥32 随机字符）、<code>OAUTH_CREDENTIALS_KEY</code>（<code>openssl rand -base64 32</code>）。占位值会被生产守卫拒启。</li>
-        <li>验证：<code>curl https://你的域名/api/v1/health</code> 三项 ok；初始化后立即改超管默认密码。</li>
+        <li>验证：<code>curl https://你的域名/api/v1/health</code> 三项 ok。</li>
+        <li>生产库没有默认账号，创建首个超管（幂等）：</li>
       </ul>
+      <pre>docker exec -i -e ADMIN_EMAIL=你的邮箱 -e ADMIN_PASSWORD='强密码至少10位' \
+  supplybridge-api node --input-type=module - &lt; scripts/init-admin.mjs</pre>
     </el-card>
 
     <el-card id="store" shadow="never" class="sec">
