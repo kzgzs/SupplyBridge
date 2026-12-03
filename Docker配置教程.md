@@ -37,21 +37,25 @@ cd /www/wwwroot && git clone https://github.com/kzgzs/SupplyBridge.git supplybri
 2. 把 `env.production.example` 复制一份，改名为 `.env`。
 3. 双击编辑 `.env`，改这几处：
 
-| 要改的行                     | 填什么          | 大白话                          |
-| ------------------------ | ------------ | ---------------------------- |
-| `POSTGRES_PASSWORD=`     | 一串长随机密码      | 数据库的钥匙                       |
-| `REDIS_PASSWORD=`        | 另一串长随机密码     | 缓存的钥匙                        |
-| `JWT_SECRET=`            | 至少 32 位随机字符串 | 登录凭证的防伪印章，泄露=别人能伪造登录         |
-| `OAUTH_CREDENTIALS_KEY=` | 44 位随机串      | 加密 1688 授权信息用                |
-| `CORS_ORIGINS=` | 控制台地址，如 `https://sb.你的域名.com`（没配域名先填 `http://服务器IP:8080`） | **必填**，缺失后端拒绝启动、容器反复重启 |
-| `HTTP_PORT=80`           | **改成 8080**  | 宝塔自己占了 80，我们让到 8080，后面用域名转过来 |
+| 要改的行                     | 填什么                                                       | 大白话                          |
+| ------------------------ | --------------------------------------------------------- | ---------------------------- |
+| `POSTGRES_PASSWORD=`     | 一串长随机密码                                                   | 数据库的钥匙                       |
+| `REDIS_PASSWORD=`        | 另一串长随机密码                                                  | 缓存的钥匙                        |
+| `JWT_SECRET=`            | 至少 32 位随机字符串                                              | 登录凭证的防伪印章，泄露=别人能伪造登录         |
+| `OAUTH_CREDENTIALS_KEY=` | 44 位随机串                                                   | 加密 1688 授权信息用                |
+| `CORS_ORIGINS=`          | 控制台地址，如 `https://sb.你的域名.com`（没配域名先填 `http://服务器IP:8080`） | **必填**，缺失后端拒绝启动、容器反复重启       |
+| `HTTP_PORT=80`           | **改成 8080**                                               | 宝塔自己占了 80，我们让到 8080，后面用域名转过来 |
 
-4. 随机串怎么生成？宝塔「终端」里执行，把输出复制进去：
+4. 随机串怎么生成？宝塔「终端」里执行下面 4 条，**每条的输出各归各行**（每次输出都不一样，别复用同一串）：
 
 ```bash
-openssl rand -hex 32        # 给 JWT_SECRET 用
-openssl rand -base64 32     # 给 OAUTH_CREDENTIALS_KEY 用
+openssl rand -hex 24        # 第1条 → 贴给 POSTGRES_PASSWORD
+openssl rand -hex 24        # 第2条 → 贴给 REDIS_PASSWORD
+openssl rand -hex 32        # 第3条 → 贴给 JWT_SECRET（64个字符，满足"至少32位"）
+openssl rand -base64 32     # 第4条 → 贴给 OAUTH_CREDENTIALS_KEY（44个字符，格式固定别改）
 ```
+
+注意：前两串是普通密码，长短随意但别太短；`JWT_SECRET` 必须 ≥32 字符；`OAUTH_CREDENTIALS_KEY` 必须是这种 base64 格式（44 字符、结尾通常是 `=`），格式不对后端会拒绝启动。
 
 5. 1688 那三行（APP_KEY/APP_SECRET/REDIRECT_URI）**先留空也能跑**，只是采购走"模拟模式"（界面会明说）。等你在 1688 开放平台申请好再回来填。
 6. 保存。**这个文件别发给任何人、别传到网上。**
