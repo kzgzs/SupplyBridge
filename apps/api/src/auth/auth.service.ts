@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, type TenantMember, type TenantRole, type User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CaptchaService } from './captcha.service';
 import { LoginRateLimiterService } from './login-rate-limiter.service';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
@@ -27,6 +28,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
     private readonly limiter: LoginRateLimiterService,
+    private readonly captcha: CaptchaService,
   ) {}
 
   private toJwtUser(membership: TenantMember, email: string): JwtUser {
@@ -64,6 +66,10 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    const settings = await this.prisma.platformSetting.findFirst();
+    if (!settings?.registrationEnabled) {
+      throw new ForbiddenException('平台已关闭注册，请联系平台管理员开通账号');
+    }
     const email = dto.email.toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new BadRequestException('邮箱已被注册');
@@ -91,6 +97,12 @@ export class AuthService {
       await this.limiter.assertAllowed(ip, email);
     } catch {
       throw new ForbiddenException('登录失败次数过多，请 15 分钟后再试');
+    }
+
+    // 注册关闭时：超管与租户共用登录表单，必须携带图形验证码（一次性）
+    const settings = await this.prisma.platformSetting.findFirst();
+    if (!settings?.registrationEnabled) {
+      await this.captcha.verify(dto.captchaId, dto.captchaCode);
     }
 
     const user = await this.prisma.user.findUnique({ where: { email } });

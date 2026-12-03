@@ -29,6 +29,8 @@ const router = createRouter({
         { path: 'logistics', name: 'logistics', component: () => import('../views/growth/Logistics.vue') },
         { path: 'insights', name: 'insights', component: () => import('../views/growth/Insights.vue') },
         { path: 'security', name: 'security', component: () => import('../views/growth/Security.vue') },
+        { path: 'platform', name: 'platform', component: () => import('../views/platform/PlatformSettings.vue'), meta: { role: 'PLATFORM_ADMIN' } },
+        { path: 'profile', name: 'profile', component: () => import('../views/profile/Profile.vue') },
       ],
     },
   ],
@@ -39,6 +41,7 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return true;
   if (!auth.isLoggedIn) return { name: 'login', query: { redirect: to.fullPath } };
   if (!auth.user) await auth.fetchMe();
+  if (to.meta.role && auth.activeMembership?.role !== to.meta.role) return { name: 'dashboard' };
   return true;
 });
 

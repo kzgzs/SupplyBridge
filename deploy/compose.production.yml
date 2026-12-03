@@ -75,6 +75,11 @@ services:
       PAYPAL_BASE_URL: ${PAYPAL_BASE_URL:-https://api-m.paypal.com}
       NOTIFICATIONS_LIVE: ${NOTIFICATIONS_LIVE:-0}
       LOGISTICS_LIVE: ${LOGISTICS_LIVE:-0}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     expose:
       - '3000'
     healthcheck:

@@ -45,6 +45,8 @@ async function logout() {
         <el-menu-item index="/payments">支付收款</el-menu-item>
         <el-menu-item v-if="auth.activeMembership?.role === 'MERCHANT_ADMIN'" index="/security">安全风控</el-menu-item>
         <el-menu-item v-if="auth.activeMembership?.role === 'MERCHANT_ADMIN'" index="/members">成员权限</el-menu-item>
+        <el-menu-item v-if="auth.activeMembership?.role === 'PLATFORM_ADMIN'" index="/platform">平台设置</el-menu-item>
+        <el-menu-item index="/profile">个人资料</el-menu-item>
         <el-menu-item index="/help">使用教程</el-menu-item>
       </el-menu>
     </el-aside>

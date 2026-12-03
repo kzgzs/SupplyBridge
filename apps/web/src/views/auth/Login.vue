@@ -1,26 +1,61 @@
 <!-- SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top -->
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useAuthStore } from '../../stores/auth';
+import { usePlatformStore } from '../../stores/platform';
+import { http } from '../../api/http';
 
 const auth = useAuthStore();
+const platform = usePlatformStore();
 const router = useRouter();
 const route = useRoute();
 const loading = ref(false);
 const mode = ref<'login' | 'register'>('login');
-const form = reactive({ email: '', password: '', tenantName: '' });
+// null=设置加载中；true=开放注册（双 tab）；false=仅登录+图形验证码
+const registrationEnabled = ref<boolean | null>(null);
+const form = reactive({ email: '', password: '', tenantName: '', captchaCode: '' });
+const captchaId = ref('');
+const captchaImage = ref('');
+
+async function refreshCaptcha() {
+  try {
+    const { data } = await http.get('/auth/captcha');
+    captchaId.value = data.captchaId;
+    captchaImage.value = data.image;
+    form.captchaCode = '';
+  } catch {
+    // 验证码加载失败不阻塞页面，提交时后端会兜底校验
+  }
+}
+
+onMounted(async () => {
+  try {
+    const s = await platform.load();
+    registrationEnabled.value = s.registrationEnabled;
+    if (!s.registrationEnabled) await refreshCaptcha();
+  } catch {
+    registrationEnabled.value = true; // 设置接口异常时退回旧行为，后端仍强制校验
+  }
+});
 
 async function submit() {
   loading.value = true;
   try {
-    if (mode.value === 'login') await auth.login(form.email, form.password);
-    else await auth.register(form.email, form.password, form.tenantName);
+    if (mode.value === 'login') {
+      const captcha = registrationEnabled.value === false
+        ? { captchaId: captchaId.value, captchaCode: form.captchaCode }
+        : undefined;
+      await auth.login(form.email, form.password, captcha);
+    } else {
+      await auth.register(form.email, form.password, form.tenantName);
+    }
     ElMessage.success('登录成功');
     await router.replace(String(route.query.redirect ?? '/dashboard'));
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : String(error));
+    if (registrationEnabled.value === false) await refreshCaptcha();
   } finally {
     loading.value = false;
   }
@@ -34,7 +69,7 @@ async function submit() {
         <h2>SupplyBridge</h2>
         <p>供应链自动推单 SaaS</p>
       </div>
-      <el-tabs v-model="mode" stretch>
+      <el-tabs v-if="registrationEnabled === true" v-model="mode" stretch>
         <el-tab-pane label="登录" name="login" />
         <el-tab-pane label="注册租户" name="register" />
       </el-tabs>
@@ -48,9 +83,25 @@ async function submit() {
         <el-form-item v-if="mode === 'register'" label="租户名称">
           <el-input v-model="form.tenantName" />
         </el-form-item>
+        <el-form-item v-if="registrationEnabled === false" label="验证码">
+          <div class="captcha-row">
+            <el-input v-model="form.captchaCode" maxlength="4" placeholder="字母数字混合，不区分大小写" />
+            <img
+              v-if="captchaImage"
+              :src="captchaImage"
+              class="captcha-img"
+              alt="点击刷新验证码"
+              title="看不清？点击刷新"
+              @click="refreshCaptcha"
+            />
+          </div>
+        </el-form-item>
         <el-button type="primary" class="submit" :loading="loading" @click="submit">
           {{ mode === 'login' ? '登录' : '创建租户' }}
         </el-button>
+        <p v-if="registrationEnabled === false" class="hint">
+          平台未开放自助注册，账号由平台管理员开通后直接登录。
+        </p>
       </el-form>
     </el-card>
   </div>
@@ -63,4 +114,7 @@ async function submit() {
 .brand h2 { margin: 0; color: #174ea6; }
 .brand p { margin: 8px 0 0; color: #667085; }
 .submit { width: 100%; }
+.captcha-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+.captcha-img { height: 40px; width: 120px; cursor: pointer; border-radius: 4px; border: 1px solid #dcdfe6; flex-shrink: 0; }
+.hint { margin: 10px 0 0; font-size: 12px; color: #909399; text-align: center; }
 </style>
