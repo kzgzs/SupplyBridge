@@ -22,26 +22,14 @@
 
 ## 第三步：把项目代码放到服务器
 
-**国内服务器大概率连不上 GitHub**（报 `unable to access ... Failure when receiving data`），所以推荐用上传方式：
-
-1. 在你自己的电脑上拿到项目压缩包（项目根目录执行 `git archive --format=zip -o supplybridge-deploy.zip HEAD`，或直接用现成的 supplybridge-deploy.zip）。
-2. 宝塔「文件」进入 `/www/wwwroot/`，点「上传」把 zip 传上去。
-3. 右键 zip →「解压」，解压到 `/www/wwwroot/supplybridge`（保证解压后 `/www/wwwroot/supplybridge/deploy/` 这一层存在，别多套一层文件夹）。
-
-能直连 GitHub 的机器也可以用命令：
+1. 宝塔「文件」菜单，进入 `/www/wwwroot/`，新建文件夹 `supplybridge`。
+2. 把整个项目传上去（压缩包上传后解压，或用宝塔终端执行：）
 
 ```bash
 cd /www/wwwroot && git clone https://github.com/kzgzs/SupplyBridge.git supplybridge
 ```
 
-连不上时可试镜像加速前缀（可用性随时间变化，不行就换上传方式）：
-
-```bash
-cd /www/wwwroot && git clone https://gitclone.com/github.com/kzgzs/SupplyBridge.git supplybridge
-```
-
-**注意**：必须是完整项目文件夹，不能只传一部分——打包时要用到里面的公共代码和依赖清单。
-以后更新版本：上传新 zip 覆盖解压即可（`.env` 是你自己建的，不在包里，不会被覆盖）。
+3. **注意**：必须是完整项目文件夹，不能只传一部分——打包时要用到里面的公共代码和依赖清单。
 
 ## 第四步：填密码和钥匙（最关键，别跳过）
 
@@ -49,13 +37,14 @@ cd /www/wwwroot && git clone https://gitclone.com/github.com/kzgzs/SupplyBridge.
 2. 把 `env.production.example` 复制一份，改名为 `.env`。
 3. 双击编辑 `.env`，改这几处：
 
-| 要改的行 | 填什么 | 大白话 |
-| --- | --- | --- |
-| `POSTGRES_PASSWORD=` | 一串长随机密码 | 数据库的钥匙 |
-| `REDIS_PASSWORD=` | 另一串长随机密码 | 缓存的钥匙 |
-| `JWT_SECRET=` | 至少 32 位随机字符串 | 登录凭证的防伪印章，泄露=别人能伪造登录 |
-| `OAUTH_CREDENTIALS_KEY=` | 44 位随机串 | 加密 1688 授权信息用 |
-| `HTTP_PORT=80` | **改成 8080** | 宝塔自己占了 80，我们让到 8080，后面用域名转过来 |
+| 要改的行                     | 填什么          | 大白话                          |
+| ------------------------ | ------------ | ---------------------------- |
+| `POSTGRES_PASSWORD=`     | 一串长随机密码      | 数据库的钥匙                       |
+| `REDIS_PASSWORD=`        | 另一串长随机密码     | 缓存的钥匙                        |
+| `JWT_SECRET=`            | 至少 32 位随机字符串 | 登录凭证的防伪印章，泄露=别人能伪造登录         |
+| `OAUTH_CREDENTIALS_KEY=` | 44 位随机串      | 加密 1688 授权信息用                |
+| `CORS_ORIGINS=` | 控制台地址，如 `https://sb.你的域名.com`（没配域名先填 `http://服务器IP:8080`） | **必填**，缺失后端拒绝启动、容器反复重启 |
+| `HTTP_PORT=80`           | **改成 8080**  | 宝塔自己占了 80，我们让到 8080，后面用域名转过来 |
 
 4. 随机串怎么生成？宝塔「终端」里执行，把输出复制进去：
 
@@ -124,28 +113,28 @@ docker exec -i -e ADMIN_EMAIL=你的邮箱 -e ADMIN_PASSWORD='你的强密码至
 
 ## 第十步：日常维护（都在宝塔里点）
 
-| 想干什么 | 怎么做 |
-| --- | --- |
-| 看运行状态 | Docker → 容器，看是否都在运行、healthy |
-| 看出错原因 | Docker → 容器 → 点对应容器的「日志」 |
-| 重启某个箱子 | 容器列表点「重启」 |
-| 更新代码后生效 | 能连 GitHub：`cd /www/wwwroot/supplybridge && git pull && docker compose -f deploy/compose.production.yml --env-file deploy/.env up -d --build`；上传方式：新 zip 覆盖解压后执行同一条 compose 命令。如有新表再跑第六步 |
-| 备份数据库 | 终端：`docker exec supplybridge-postgres pg_dump -U supplybridge supplybridge > /www/backup/sb-$(date +%F).sql`（建议宝塔「计划任务」每天自动跑） |
-| 恢复数据库 | `docker exec -i supplybridge-postgres psql -U supplybridge supplybridge < 备份文件.sql` |
+| 想干什么    | 怎么做                                                                                                                                             |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 看运行状态   | Docker → 容器，看是否都在运行、healthy                                                                                                                     |
+| 看出错原因   | Docker → 容器 → 点对应容器的「日志」                                                                                                                        |
+| 重启某个箱子  | 容器列表点「重启」                                                                                                                                       |
+| 更新代码后生效 | 终端：`cd /www/wwwroot/supplybridge && git pull && docker compose -f deploy/compose.production.yml --env-file deploy/.env up -d --build`，如有新表再跑第六步 |
+| 备份数据库   | 终端：`docker exec supplybridge-postgres pg_dump -U supplybridge supplybridge > /www/backup/sb-$(date +%F).sql`（建议宝塔「计划任务」每天自动跑）                   |
+| 恢复数据库   | `docker exec -i supplybridge-postgres psql -U supplybridge supplybridge < 备份文件.sql`                                                             |
 
 **红线**：不要用 `down -v`、不要在 Docker 页面删"存储卷"——**删卷=删库，数据没了**。停容器、删容器都不丢数据，只有删卷才丢。
 
 ## 常见问题（对照着修）
 
-| 现象 | 大白话原因 | 怎么办 |
-| --- | --- | --- |
-| 第五步报错端口被占 | 8080 也被别的程序用了 | `.env` 里 HTTP_PORT 换个数字如 8081，反代目标 URL 同步改 |
-| 打包卡住不动 | 下载材料网速慢 | 第二步的镜像加速配一下再重试 |
-| api 一直不 healthy | 多半没建表或密码填错 | 先跑第六步；核对 `.env` 密码；看 api 容器日志 |
-| 网页能开但登录转圈 | 转发没配好 | 检查第八步反代目标是不是 `http://127.0.0.1:8080` |
-| 打开域名是宝塔默认页 | 站点没绑定对域名 | 检查第八步站点域名和解析是否一致 |
-| 提示容器名冲突 | 这台机器还跑着另一套同名容器 | 一台机器只跑一套；先停掉旧的再启动 |
-| 登录说账号不存在 | 没做第七步 | 跑第七步建超管 |
+| 现象              | 大白话原因          | 怎么办                                        |
+| --------------- | -------------- | ------------------------------------------ |
+| 第五步报错端口被占       | 8080 也被别的程序用了  | `.env` 里 HTTP_PORT 换个数字如 8081，反代目标 URL 同步改 |
+| 打包卡住不动          | 下载材料网速慢        | 第二步的镜像加速配一下再重试                             |
+| api 一直不 healthy | 多半没建表或密码填错     | 先跑第六步；核对 `.env` 密码；看 api 容器日志              |
+| 网页能开但登录转圈       | 转发没配好          | 检查第八步反代目标是不是 `http://127.0.0.1:8080`       |
+| 打开域名是宝塔默认页      | 站点没绑定对域名       | 检查第八步站点域名和解析是否一致                           |
+| 提示容器名冲突         | 这台机器还跑着另一套同名容器 | 一台机器只跑一套；先停掉旧的再启动                          |
+| 登录说账号不存在        | 没做第七步          | 跑第七步建超管                                    |
 
 ## 安全提醒（三句话）
 
