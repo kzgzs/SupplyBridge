@@ -35,6 +35,52 @@ export class LoginDto {
   @MinLength(1)
   @MaxLength(128)
   password!: string;
+
+  // 注册关闭时必填（字母数字混合图形验证码）
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  captchaId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  captchaCode?: string;
+}
+
+export class UpdateProfileDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  realName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  wechatId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  alipayAccount?: string;
+
+  // 手机号仅保存，验证为预留功能
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+}
+
+export class VerifyEmailDto {
+  @IsString()
+  @MinLength(6)
+  @MaxLength(6)
+  code!: string;
 }
 
 export class SwitchTenantDto {

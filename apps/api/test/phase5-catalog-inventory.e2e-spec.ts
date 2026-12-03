@@ -64,6 +64,9 @@ describe('第5阶段 商品映射、供货价格与库存同步', () => {
     app.setGlobalPrefix('/api/v1');
     await app.init();
     request = supertest(app.getHttpServer());
+    // 第九十三阶段：注册默认关闭时登录需图形验证码；本套件测业务闭环，固定为开放注册形态
+    await prisma.platformSetting.deleteMany({});
+    await prisma.platformSetting.create({ data: { registrationEnabled: true } });
     catalogConnector = app.get(MockCatalogConnector);
     outboxRelay = app.get(OutboxRelayService);
 
@@ -130,6 +133,7 @@ describe('第5阶段 商品映射、供货价格与库存同步', () => {
     await app?.close();
     await prisma.tenant.deleteMany({ where: { id: tenantId } });
     await prisma.user.deleteMany({ where: { email } });
+    await prisma.platformSetting.deleteMany({});
     await prisma.$disconnect();
   });
 

@@ -121,6 +121,10 @@ describe('第2/3阶段 认证、跨租户权限、订单采购发货闭环', () 
     request = supertest(app.getHttpServer());
     mockConnector = app.get(MockSupplierConnector);
 
+    // 第九十三阶段：注册默认关闭时登录需图形验证码；本套件测业务闭环，固定为开放注册形态
+    await prisma.platformSetting.deleteMany({});
+    await prisma.platformSetting.create({ data: { registrationEnabled: true } });
+
     const tenantA = await prisma.tenant.create({ data: { name: `E2E租户A-${suffix}`, status: 'ACTIVE' } });
     const tenantB = await prisma.tenant.create({ data: { name: `E2E租户B-${suffix}`, status: 'ACTIVE' } });
     ids.tenantA = tenantA.id; ids.tenantB = tenantB.id;
@@ -163,6 +167,7 @@ describe('第2/3阶段 认证、跨租户权限、订单采购发货闭环', () 
     await app?.close();
     await prisma.tenant.deleteMany({ where: { name: { contains: suffix } } });
     await prisma.user.deleteMany({ where: { email: { contains: suffix } } });
+    await prisma.platformSetting.deleteMany({});
     await prisma.$disconnect();
   });
 

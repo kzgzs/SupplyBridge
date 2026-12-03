@@ -39,8 +39,8 @@ export const useAuthStore = defineStore('auth', {
       localStorage.setItem('activeTenantId', this.activeTenantId);
       setAccessToken(this.accessToken || null);
     },
-    async login(email: string, password: string) {
-      const { data } = await http.post('/auth/login', { email, password });
+    async login(email: string, password: string, captcha?: { captchaId: string; captchaCode: string }) {
+      const { data } = await http.post('/auth/login', { email, password, ...captcha });
       this.accessToken = data.accessToken;
       this.refreshToken = data.refreshToken;
       this.activeTenantId = data.user.activeMembership.tenantId;

@@ -4,6 +4,9 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { CaptchaService } from './captcha.service';
+import { MailerService } from './mailer.service';
+import { ProfileService } from './profile.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { LoginRateLimiterService } from './login-rate-limiter.service';
@@ -28,6 +31,9 @@ import { TokenService } from './token.service';
     PasswordService,
     TokenService,
     LoginRateLimiterService,
+    CaptchaService,
+    ProfileService,
+    MailerService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
   ],

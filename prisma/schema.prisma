@@ -312,6 +312,13 @@ model User {
   passwordHash String     @map("password_hash")
   name         String?
   status       UserStatus @default(ACTIVE)
+  // 第九十三阶段：租户资料完善（真实姓名/微信/支付宝/手机预留）与邮箱验证
+  realName        String?   @map("real_name")
+  wechatId        String?   @map("wechat_id")
+  alipayAccount   String?   @map("alipay_account")
+  phone           String?   @map("phone")
+  phoneVerifiedAt DateTime? @map("phone_verified_at") // 手机号验证为预留功能，暂不开放
+  emailVerifiedAt DateTime? @map("email_verified_at")
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
@@ -1395,6 +1402,19 @@ model PlatformIsvConfig {
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("platform_isv_config")
+}
+
+// ===== 第九十三阶段：平台级设置（注册开关 / SEO）=====
+// 单例行：注册默认关闭，租户由平台管理员在后台创建，防滥注册。
+model PlatformSetting {
+  id                  String   @id @default(uuid()) @db.Uuid
+  registrationEnabled Boolean  @default(false) @map("registration_enabled")
+  seoTitle            String?  @map("seo_title")
+  seoKeywords         String?  @map("seo_keywords")
+  seoDescription      String?  @map("seo_description")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
 }
 
 // ===== 第九十一/九十二阶段：开放 API / 事件订阅 =====
