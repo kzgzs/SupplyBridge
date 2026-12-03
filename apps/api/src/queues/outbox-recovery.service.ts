@@ -21,6 +21,9 @@ export type OutboxRecoveryReason =
   | 'JOB_QUERY_FAILED'
   | 'PURCHASE_TERMINAL'
   | 'NOT_ENQUEUED'
+  | 'NOT_DEAD'
+  | 'DEAD_AMBIGUOUS_EXTERNAL'
+  | 'DEAD_REPLAYED'
   | 'TASK_TOO_YOUNG';
 
 export interface OutboxRecoveryRecord {
@@ -226,6 +229,79 @@ export class OutboxRecoveryService {
         return { outboxId, action: 'BLOCKED', reason };
       }
     }
+  }
+
+  /** 第九十一阶段：死信清单（只读）。 */
+  async listDead(user: AccessTokenPayload) {
+    const tasks = await this.prisma.outboxTask.findMany({
+      where: { tenantId: user.tenantId, status: 'DEAD' },
+      select: {
+        id: true, topic: true, idempotencyKey: true, attempts: true, maxAttempts: true,
+        lastError: true, externalCallStartedAt: true, externalCallCompletedAt: true,
+        createdAt: true, updatedAt: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
+    });
+    return {
+      generatedAt: new Date(),
+      records: tasks.map((t) => ({
+        ...t,
+        ambiguousExternalCall: Boolean(t.externalCallStartedAt && !t.externalCallCompletedAt),
+      })),
+    };
+  }
+
+  /** 第九十一阶段：死信人工重放。
+   *  守卫：仅管理员；采购已终态阻止；外部调用已开始且未完成（结果不明确）阻止——必须先走采购核实流程，
+   *  防止重复建单。重放=原子抢占（status DEAD + updatedAt 乐观锁）→ 重置 attempts → 重新入队，全程审计。 */
+  async replayDead(user: AccessTokenPayload, outboxId: string): Promise<OutboxRecoveryActionResult> {
+    if (user.role === 'SUPPLIER_USER' || user.role === 'MERCHANT_STAFF') {
+      throw new ForbiddenException('仅管理员可重放死信任务');
+    }
+    const task = await this.prisma.outboxTask.findFirst({
+      where: { id: outboxId, tenantId: user.tenantId },
+    });
+    if (!task) throw new NotFoundException('Outbox 任务不存在或无权访问');
+    if (task.status !== 'DEAD') {
+      return { outboxId, action: 'BLOCKED', reason: 'NOT_DEAD' };
+    }
+    if (task.externalCallStartedAt && !task.externalCallCompletedAt) {
+      await this.audit(user, outboxId, 'outbox.dead_replay_blocked', 'DEAD_AMBIGUOUS_EXTERNAL');
+      return { outboxId, action: 'BLOCKED', reason: 'DEAD_AMBIGUOUS_EXTERNAL' };
+    }
+    const purchaseOrder = await this.loadPurchaseOrder(user.tenantId, task);
+    const purchaseSafety = this.purchaseSafety(purchaseOrder);
+    if (!purchaseSafety.safe) {
+      await this.audit(user, outboxId, 'outbox.dead_replay_blocked', purchaseSafety.reason);
+      return { outboxId, action: 'BLOCKED', reason: purchaseSafety.reason };
+    }
+
+    const now = new Date();
+    const claimed = await this.prisma.outboxTask.updateMany({
+      where: { id: outboxId, tenantId: user.tenantId, status: 'DEAD', updatedAt: task.updatedAt },
+      data: {
+        status: 'ENQUEUED', attempts: 0, lastError: null, processedAt: null,
+        availableAt: now, enqueuedAt: now,
+        leaseVersion: { increment: 1 }, leaseHolder: null, leaseToken: null, leasedAt: null, leaseExpiresAt: null,
+      },
+    });
+    if (claimed.count !== 1) {
+      return { outboxId, action: 'BLOCKED', reason: 'JOB_UNKNOWN' };
+    }
+    try {
+      await this.queue.enqueue(outboxId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.prisma.outboxTask.updateMany({
+        where: { id: outboxId, tenantId: user.tenantId, status: 'ENQUEUED' },
+        data: { lastError: `死信重放入队结果不明确：${message}` },
+      });
+      await this.audit(user, outboxId, 'outbox.dead_replay_uncertain', message);
+      return { outboxId, action: 'BLOCKED', reason: 'JOB_QUERY_FAILED' };
+    }
+    await this.audit(user, outboxId, 'outbox.dead_replayed', `topic=${task.topic} attempts重置`);
+    return { outboxId, action: 'REQUEUED', reason: 'DEAD_REPLAYED' };
   }
 
   private async inspectTask(

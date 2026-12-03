@@ -14,4 +14,9 @@ export class InsightsController {
   scorecard(@CurrentUser() user: AccessTokenPayload) {
     return this.insights.supplierScorecard(user.tenantId);
   }
+
+  @Get('listing-priority')
+  listingPriority(@CurrentUser() user: AccessTokenPayload) {
+    return this.insights.listingPriority(user.tenantId);
+  }
 }

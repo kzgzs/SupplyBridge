@@ -38,6 +38,18 @@ export class OperationsController {
     return this.inspection.recoverOutbox(user, id);
   }
 
+  @Get('dead-letters')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  deadLetters(@CurrentUser() user: AccessTokenPayload) {
+    return this.inspection.deadLetters(user);
+  }
+
+  @Post('dead-letters/:id/replay')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
+  replayDeadLetter(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string) {
+    return this.inspection.replayDeadLetter(user, id);
+  }
+
   @Get('purchase-exceptions')
   @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF', 'SUPPLIER_USER')
   listPurchaseExceptions(

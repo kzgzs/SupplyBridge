@@ -6,6 +6,7 @@ import {
   type ConnectorOperationResult,
   type ConnectorTestResult,
 } from './connector-sdk';
+import { PddStorefrontConnector, TaobaoStorefrontConnector, TikTokShopStorefrontConnector } from './marketplace-connectors';
 
 /** 第八十九/九十阶段：卖货端（storefront）连接器抽象。
  *  与供应商连接器对称：WooCommerce/Shopify/TikTok/淘宝/拼多多/通用/人工 统一接口，
@@ -92,9 +93,10 @@ export class GenericWebhookStorefrontConnector implements StorefrontConnector {
   }
 }
 
-/** Shopify Admin REST 连接器骨架：凭据门控 + 标准回写；商用前需按店铺 scope 联调。 */
+/** Shopify Admin REST 连接器：凭据门控 + 标准回写；商用前需按店铺 scope 联调。
+ *  库存回写需 settings.locationId（店铺库存地点），缺失时如实 requires_manual。 */
 export class ShopifyStorefrontConnector implements StorefrontConnector {
-  constructor(private readonly settings: { shopDomain?: string; accessToken?: string } = {}, private readonly fetchImpl: typeof fetch = fetch) {}
+  constructor(private readonly settings: { shopDomain?: string; accessToken?: string; locationId?: string } = {}, private readonly fetchImpl: typeof fetch = fetch) {}
   private get ready(): boolean { return Boolean(this.settings.shopDomain && this.settings.accessToken); }
   describeCapabilities(): StorefrontCapabilities {
     const cap: CapabilityDescriptor = this.ready ? SUPPORTED : { status: 'unverified', reason: '缺少 Shopify 凭据' };
@@ -116,8 +118,8 @@ export class ShopifyStorefrontConnector implements StorefrontConnector {
   }
   fetchOrders(input: { storeId: string; since?: string }): Promise<ConnectorOperationResult<StorefrontOrder[]>> {
     return executeConnectorOperation(async () => {
-      const q = input.since ? `?updated_at_min=${encodeURIComponent(input.since)}` : '';
-      const json = await this.api(`orders.json${q}&status=any`);
+      const qs = new URLSearchParams({ status: 'any', ...(input.since ? { updated_at_min: input.since } : {}) }).toString();
+      const json = await this.api(`orders.json?${qs}`);
       const orders = (json.orders as Array<Record<string, unknown>> | undefined) ?? [];
       return orders.map((o) => ({
         externalOrderId: String(o.id),
@@ -142,8 +144,20 @@ export class ShopifyStorefrontConnector implements StorefrontConnector {
       return undefined as never;
     });
   }
-  updateInventory(): Promise<ConnectorOperationResult<never>> {
-    return Promise.resolve({ status: 'requires_manual', code: 'REQUIRES_MANUAL', error: 'Shopify 库存需 location/inventory_item 映射，待联调', retryable: false });
+  updateInventory(input: { storeId: string; externalSku: string; quantity: number }): Promise<ConnectorOperationResult<never>> {
+    if (!this.settings.locationId) {
+      return Promise.resolve({ status: 'requires_manual', code: 'REQUIRES_MANUAL', error: '未配置 Shopify locationId，无法定位库存地点', retryable: false });
+    }
+    return executeConnectorOperation(async () => {
+      const variantJson = await this.api(`variants/${input.externalSku}.json`);
+      const inventoryItemId = (variantJson.variant as Record<string, unknown> | undefined)?.inventory_item_id;
+      if (!inventoryItemId) throw ConnectorError.system('variant 未返回 inventory_item_id');
+      await this.api('inventory_levels/set.json', {
+        method: 'POST',
+        body: JSON.stringify({ location_id: Number(this.settings.locationId), inventory_item_id: inventoryItemId, available: input.quantity }),
+      });
+      return undefined as never;
+    });
   }
   updatePrice(input: { storeId: string; externalSku: string; price: string }): Promise<ConnectorOperationResult<never>> {
     return executeConnectorOperation(async () => {
@@ -157,7 +171,30 @@ export class ShopifyStorefrontConnector implements StorefrontConnector {
 export function getStorefrontConnector(platform: string, settings: Record<string, unknown> = {}): StorefrontConnector {
   switch (platform) {
     case 'SHOPIFY':
-      return new ShopifyStorefrontConnector({ shopDomain: settings.shopDomain as string | undefined, accessToken: settings.accessToken as string | undefined });
+      return new ShopifyStorefrontConnector({
+        shopDomain: settings.shopDomain as string | undefined,
+        accessToken: settings.accessToken as string | undefined,
+        locationId: settings.locationId as string | undefined,
+      });
+    case 'TIKTOK':
+      return new TikTokShopStorefrontConnector({
+        appKey: settings.appKey as string | undefined,
+        appSecret: settings.appSecret as string | undefined,
+        accessToken: settings.accessToken as string | undefined,
+        shopCipher: settings.shopCipher as string | undefined,
+      });
+    case 'TAOBAO':
+      return new TaobaoStorefrontConnector({
+        appKey: settings.appKey as string | undefined,
+        appSecret: settings.appSecret as string | undefined,
+        sessionKey: settings.sessionKey as string | undefined,
+      });
+    case 'PDD':
+      return new PddStorefrontConnector({
+        clientId: settings.clientId as string | undefined,
+        clientSecret: settings.clientSecret as string | undefined,
+        accessToken: settings.accessToken as string | undefined,
+      });
     case 'WOOCOMMERCE':
     case 'GENERIC':
       return new GenericWebhookStorefrontConnector({ callbackUrl: settings.callbackUrl as string | undefined, apiKey: settings.apiKey as string | undefined });

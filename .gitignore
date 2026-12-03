@@ -61,3 +61,6 @@ plugins/woocommerce-supplybridge/vendor/
 .qoder/
 .cursor/
 .cursorrules
+
+# 本地 WP 测试库导出（数据文件不入库）
+plugins/woocommerce-supplybridge/wordpress_local_*.sql

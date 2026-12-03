@@ -1,5 +1,6 @@
 // SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { createHmac } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -93,6 +94,40 @@ export class NotificationsService {
         results.push({ channelId: c.id, status: 'FAILED', error: msg });
       }
     }
-    return { event, delivered: results.filter((r) => r.status === 'SENT').length, results };
+    return { event, delivered: results.filter((r) => r.status === 'SENT').length, results, subscriptions: await this.dispatchSubscriptions(tenantId, event, payload) };
+  }
+
+  /** 第九十二阶段：开放事件订阅分发。
+   *  签名：X-SB-Signature = HMAC-SHA256(secret, `${timestamp}.${body}`)，时间戳防重放。
+   *  与渠道同门控：NOTIFICATIONS_LIVE=1 才真实 POST，否则如实记录 OFFLINE_RECORDED，不伪装已送达。 */
+  private async dispatchSubscriptions(tenantId: string, event: string, payload: Record<string, unknown>) {
+    const subs = await this.prisma.eventSubscription.findMany({ where: { tenantId, enabled: true } });
+    const results: Array<{ subscriptionId: string; status: string; error?: string }> = [];
+    for (const s of subs) {
+      const subscribed = Array.isArray(s.events) && (s.events.length === 0 || (s.events as string[]).includes(event));
+      if (!subscribed) continue;
+      let status = 'OFFLINE_RECORDED';
+      let error: string | undefined;
+      if (process.env.NOTIFICATIONS_LIVE === '1') {
+        try {
+          const body = JSON.stringify({ event, payload, subscriptionId: s.id });
+          const timestamp = String(Math.floor(Date.now() / 1000));
+          const signature = createHmac('sha256', s.secret).update(`${timestamp}.${body}`, 'utf8').digest('hex');
+          const res = await fetch(s.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-SB-Timestamp': timestamp, 'X-SB-Signature': signature, 'X-SB-Event': event },
+            body,
+          });
+          if (!res.ok) throw new Error(`订阅回调 HTTP ${res.status}`);
+          status = 'SENT';
+        } catch (e) {
+          status = 'FAILED';
+          error = e instanceof Error ? e.message : String(e);
+        }
+      }
+      await this.prisma.openApiDelivery.create({ data: { tenantId, subscriptionId: s.id, event, status, error } });
+      results.push({ subscriptionId: s.id, status, ...(error ? { error } : {}) });
+    }
+    return results;
   }
 }
