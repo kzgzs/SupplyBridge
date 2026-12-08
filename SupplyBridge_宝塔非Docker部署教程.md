@@ -116,11 +116,13 @@ location /api/ {
 
 ## 第十一步：建超管（终端粘贴一行）
 
+把邮箱和密码换成你自己的（密码至少 10 位），粘贴回车：
+
 ```bash
-cd /www/wwwroot/supplybridge && node --env-file=.env scripts/init-admin.mjs
+cd /www/wwwroot/supplybridge && ADMIN_EMAIL=你的邮箱@example.com ADMIN_PASSWORD='换成至少10位强密码' node --env-file=.env scripts/init-admin.mjs
 ```
 
-按提示设超管邮箱和密码。
+看到"完成：租户=… 超管=…"即成功。重复跑不会建第二个。
 
 ## 第十二步：验收
 
