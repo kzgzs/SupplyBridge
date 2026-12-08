@@ -88,7 +88,9 @@ psql -U postgres -d supplybridge -c "GRANT USAGE, CREATE ON SCHEMA public TO sup
 1. 【网站】→【HTML项目】→【添加项目】。
 2. 域名 `sb.djkz.top`；根目录 `/www/wwwroot/supplybridge/apps/web/dist`；纯静态；不建 FTP、不建数据库。提交。
 
-## 第九步：伪静态（网站设置里贴三行）
+## 第九步：伪静态+转发（网站设置里贴一段）
+
+HTML 项目没有"反向代理"按钮，转发规则和伪静态一起写在这里，效果一样。
 
 sb.djkz.top【设置】→【伪静态】，内容换成：
 
@@ -96,22 +98,23 @@ sb.djkz.top【设置】→【伪静态】，内容换成：
 location / {
     try_files $uri $uri/ /index.html;
 }
+location /api/ {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
 ```
 
-保存。
+保存。上半段管刷新不 404，下半段把 /api 开头的请求转给本机 3000 端口的后端。
 
-## 第十步：反向代理（全鼠标）
-
-1. sb.djkz.top【设置】→【反向代理】→【添加反向代理】。
-2. 打开【高级功能】；【开启缓存】关。
-3. 填：代理名称 `supplybridge-api`；代理目录 `/api`；目标URL `http://127.0.0.1:3000`；发送域名 `sb.djkz.top`。提交。
-
-## 第十一步：SSL（看两处）
+## 第十步：SSL（看两处）
 
 1. 第一处（必做）：sb.djkz.top【设置】→【SSL】→ Let's Encrypt → 勾选域名 → 申请 → 部署 → 开【强制HTTPS】。
-2. 第二处（视情况）：若你把反代建成了独立站点（【网站】→【反向代理】页签里那种），该站点也要申请一次证书；按第十步在站点内部加的反代，只需第一处。内网目标 `http://127.0.0.1:3000` 本身不用证书。
+2. 第二处（视情况）：转发规则按第九步写在伪静态里，证书只申请第一处这一处；内网目标 `http://127.0.0.1:3000` 本身不用证书。只有将来另建独立反代站点时，才需要在那个站点再申请一次。
 
-## 第十二步：建超管（终端粘贴一行）
+## 第十一步：建超管（终端粘贴一行）
 
 ```bash
 cd /www/wwwroot/supplybridge && node --env-file=.env scripts/init-admin.mjs
@@ -119,7 +122,7 @@ cd /www/wwwroot/supplybridge && node --env-file=.env scripts/init-admin.mjs
 
 按提示设超管邮箱和密码。
 
-## 第十三步：验收
+## 第十二步：验收
 
 1. 打开 `https://sb.djkz.top`：出登录页，刷新不 404。
 2. 打开 `https://sb.djkz.top/api/v1/health`：返回 ok。
