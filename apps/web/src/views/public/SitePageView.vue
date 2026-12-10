@@ -66,7 +66,6 @@ watch(() => route.params.slug, load, { immediate: true });
         <textarea v-model="msg.content" maxlength="2000" rows="5" placeholder="想咨询或合作的内容 *"></textarea>
         <button class="gb-btn" :disabled="sending" @click="sendMsg">{{ sending ? '提交中…' : '提交留言' }}</button>
       </section>
-      <p class="updated">更新于 {{ new Date(page.updatedAt).toLocaleDateString() }}</p>
     </template>
   </article>
 </template>
@@ -95,5 +94,4 @@ watch(() => route.params.slug, load, { immediate: true });
 }
 .gb-btn:disabled { opacity: 0.6; }
 .state { color: var(--sb-muted); text-align: center; padding: 48px 0; }
-.updated { margin-top: 32px; font-size: 12px; color: var(--sb-muted); }
 </style>

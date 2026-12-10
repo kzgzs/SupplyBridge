@@ -84,9 +84,15 @@ export class BillingService {
   async updatePlan(code: string, dto: Partial<PlanDto>) {
     const plan = await this.prisma.subscriptionPlan.findUnique({ where: { code } });
     if (!plan) throw new NotFoundException('套餐不存在');
+    const newCode = dto.code !== undefined ? dto.code.trim() : plan.code;
+    if (!newCode) throw new BadRequestException('套餐代码不能为空');
+    if (newCode !== code && (await this.prisma.subscriptionPlan.findUnique({ where: { code: newCode } }))) {
+      throw new BadRequestException('套餐代码已存在，换一个');
+    }
     return this.prisma.subscriptionPlan.update({
       where: { code },
       data: {
+        code: newCode,
         name: dto.name ?? plan.name,
         maxStores: dto.maxStores ?? plan.maxStores,
         maxMonthlyOrders: dto.maxMonthlyOrders ?? plan.maxMonthlyOrders,

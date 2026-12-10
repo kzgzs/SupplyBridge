@@ -57,15 +57,15 @@ async function doAssign() {
 
 // 超管专属：套餐增删改
 const planDialog = reactive({
-  visible: false, editing: false, saving: false,
+  visible: false, editing: false, saving: false, origCode: '',
   code: '', name: '', maxStores: 1, maxMonthlyOrders: 100, priceMonthly: 0, currency: 'CNY', features: '', isActive: true,
 });
 function openPlanCreate() {
-  Object.assign(planDialog, { visible: true, editing: false, code: '', name: '', maxStores: 1, maxMonthlyOrders: 100, priceMonthly: 0, currency: 'CNY', features: '', isActive: true });
+  Object.assign(planDialog, { visible: true, editing: false, origCode: '', code: '', name: '', maxStores: 1, maxMonthlyOrders: 100, priceMonthly: 0, currency: 'CNY', features: '', isActive: true });
 }
 function openPlanEdit(p: Record<string, unknown>) {
   Object.assign(planDialog, {
-    visible: true, editing: true, code: p.code, name: p.name, maxStores: p.maxStores, maxMonthlyOrders: p.maxMonthlyOrders,
+    visible: true, editing: true, origCode: String(p.code), code: p.code, name: p.name, maxStores: p.maxStores, maxMonthlyOrders: p.maxMonthlyOrders,
     priceMonthly: Number(p.priceMonthly), currency: p.currency, features: ((p.features as string[]) ?? []).join(','), isActive: p.isActive !== false,
   });
 }
@@ -78,7 +78,7 @@ async function savePlan() {
       priceMonthly: Number(planDialog.priceMonthly), currency: planDialog.currency, isActive: planDialog.isActive,
       features: planDialog.features.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
     };
-    if (planDialog.editing) await growthApi.updatePlan(planDialog.code, dto);
+    if (planDialog.editing) await growthApi.updatePlan(planDialog.origCode, dto);
     else await growthApi.createPlan(dto);
     ElMessage.success('套餐已保存'); planDialog.visible = false; await load();
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)); }
@@ -202,7 +202,7 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
     <el-dialog v-model="planDialog.visible" :title="planDialog.editing ? '编辑套餐' : '添加套餐'" width="560px">
       <el-form label-width="100px">
         <el-form-item label="代码" required>
-          <el-input v-model="planDialog.code" :disabled="planDialog.editing" placeholder="如 PRO（英文大写，创建后不可改）" />
+          <el-input v-model="planDialog.code" placeholder="如 PRO（英文大写，可修改，不能与现有代码重复）" />
         </el-form-item>
         <el-form-item label="名称" required><el-input v-model="planDialog.name" placeholder="如 专业版" /></el-form-item>
         <el-form-item label="商城上限"><el-input-number v-model="planDialog.maxStores" :min="1" /></el-form-item>

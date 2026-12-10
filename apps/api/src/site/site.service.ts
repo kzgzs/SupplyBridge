@@ -34,12 +34,17 @@ export class SiteService {
       where: { isActive: true },
       orderBy: { priceMonthly: 'asc' },
     });
+    const footer = await this.prisma.sitePage.findFirst({
+      where: { published: true, kind: 'FOOTER' },
+      orderBy: { navOrder: 'asc' },
+    });
     return {
+      footerHtml: footer ? sanitizeHtml(footer.contentHtml) : '',
       siteTitle: setting?.seoTitle || 'SupplyBridge 供应链自动推单平台',
       siteDescription:
         setting?.seoDescription || '商城订单自动推单到 1688 / 自定义供应链，库存同步、物流回传、利润报表一站式搞定。',
       registrationEnabled: setting?.registrationEnabled ?? false,
-      pages,
+      pages: pages.filter((p) => p.kind !== 'FOOTER'),
       plans: plans.map((p) => ({
         code: p.code,
         name: p.name,
@@ -117,7 +122,7 @@ export class SiteService {
         navOrder: dto.navOrder ?? 0,
         published: dto.published ?? false,
         contentHtml: sanitizeHtml(dto.contentHtml ?? ''),
-        kind: dto.kind === 'GUESTBOOK' ? 'GUESTBOOK' : 'CONTENT',
+        kind: dto.kind === 'GUESTBOOK' || dto.kind === 'FOOTER' ? dto.kind : 'CONTENT',
         guestbookEmail: dto.guestbookEmail?.trim() || null,
         parentId: dto.parentId ?? null,
       },
@@ -136,7 +141,7 @@ export class SiteService {
         navOrder: dto.navOrder ?? page.navOrder,
         published: dto.published ?? page.published,
         contentHtml: dto.contentHtml !== undefined ? sanitizeHtml(dto.contentHtml) : page.contentHtml,
-        kind: dto.kind !== undefined ? (dto.kind === 'GUESTBOOK' ? 'GUESTBOOK' : 'CONTENT') : page.kind,
+        kind: dto.kind !== undefined ? (dto.kind === 'GUESTBOOK' || dto.kind === 'FOOTER' ? dto.kind : 'CONTENT') : page.kind,
         guestbookEmail: dto.guestbookEmail !== undefined ? dto.guestbookEmail?.trim() || null : page.guestbookEmail,
         parentId: dto.parentId !== undefined ? dto.parentId : page.parentId,
       },

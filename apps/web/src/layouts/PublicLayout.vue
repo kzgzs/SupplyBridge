@@ -11,6 +11,7 @@ interface PublicSite {
   siteDescription: string;
   registrationEnabled: boolean;
   pages: { id: string; slug: string; title: string; navLabel: string; navOrder: number; kind: string; parentId: string | null }[];
+  footerHtml: string;
   plans: {
     code: string; name: string; priceMonthly: number; currency: string;
     maxStores: number; maxMonthlyOrders: number; features: string[];
@@ -25,6 +26,7 @@ const site = ref<PublicSite>({
   registrationEnabled: false,
   pages: [],
   plans: [],
+  footerHtml: '',
 });
 const loaded = ref(false);
 
@@ -33,6 +35,11 @@ provide('publicSite', site);
 const topNav = computed(() => site.value.pages.filter((p) => !p.parentId));
 function navChildren(id: string) {
   return site.value.pages.filter((p) => p.parentId === id);
+}
+/** 菜单显示名：去掉括号补充说明，只留主名称 */
+function navText(p: { navLabel: string; title: string }) {
+  const t = (p.navLabel || p.title).replace(/[（(][^（）()]*[）)]/g, '').trim();
+  return t || p.navLabel || p.title;
 }
 
 onMounted(async () => {
@@ -67,17 +74,17 @@ async function logout() {
       <nav class="pub-nav">
         <router-link to="/" class="nav-link">首页</router-link>
         <template v-for="p in topNav" :key="p.slug">
-          <el-dropdown v-if="navChildren(p.id).length" trigger="hover">
-            <router-link :to="`/page/${p.slug}`" class="nav-link">{{ p.navLabel }} ▾</router-link>
+          <el-dropdown v-if="navChildren(p.id).length" trigger="hover" popper-class="pub-nav-pop">
+            <router-link :to="`/page/${p.slug}`" class="nav-link">{{ navText(p) }}<span class="caret"></span></router-link>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="c in navChildren(p.id)" :key="c.slug">
-                  <router-link :to="`/page/${c.slug}`" class="sub-link">{{ c.navLabel }}</router-link>
+                  <router-link :to="`/page/${c.slug}`" class="sub-link">{{ navText(c) }}</router-link>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <router-link v-else :to="`/page/${p.slug}`" class="nav-link">{{ p.navLabel }}</router-link>
+          <router-link v-else :to="`/page/${p.slug}`" class="nav-link">{{ navText(p) }}</router-link>
         </template>
       </nav>
       <div class="pub-right">
@@ -99,11 +106,14 @@ async function logout() {
       <router-view v-if="loaded" />
     </main>
     <footer class="pub-footer">
+      <div v-if="site.footerHtml" class="foot-custom" v-html="site.footerHtml"></div>
+      <div class="foot-row">
       <span>© {{ new Date().getFullYear() }} {{ site.siteTitle }}</span>
       <span class="foot-sep">·</span>
       <a href="https://www.djkz.top" target="_blank" rel="noopener">开发者 www.djkz.top</a>
       <span class="foot-sep">·</span>
       <router-link to="/login">管理员入口</router-link>
+      </div>
     </footer>
   </div>
 </template>
@@ -117,20 +127,31 @@ async function logout() {
 }
 .brand { font-family: var(--sb-font-display); font-weight: 600; font-size: 18px; color: var(--sb-ink); text-decoration: none; letter-spacing: var(--sb-head-tracking); }
 .pub-nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
-.nav-link { color: var(--sb-body); text-decoration: none; font-size: 14px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+.nav-link { color: var(--sb-body); text-decoration: none; font-size: 15px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
 .nav-link:hover { background: var(--sb-surface-soft); color: var(--sb-ink); }
 .nav-link.router-link-active { color: var(--sb-accent); font-weight: 600; }
-.sub-link { color: var(--sb-body); text-decoration: none; display: block; }
-.sub-link:hover { color: var(--sb-accent); }
+.sub-link { color: var(--sb-body); text-decoration: none; display: block; padding: 8px 18px; font-size: 14px; }
+.sub-link:hover { color: var(--sb-accent); background: var(--sb-surface-soft); }
+.caret { display: inline-block; width: 0; height: 0; margin-left: 6px; vertical-align: middle; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .7; }
 .pub-right { display: flex; align-items: center; gap: 8px; }
 .pub-user { font-size: 14px; color: var(--sb-ink); font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub-main { flex: 1; }
 .pub-footer {
-  display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap;
+  display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center;
   padding: 28px 16px; font-size: 13px; color: var(--sb-muted);
   border-top: 1px solid var(--sb-hairline); background: var(--sb-surface);
 }
+.foot-row { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.foot-custom { max-width: 960px; line-height: 1.8; text-align: center; }
+.foot-custom :deep(a) { color: var(--sb-accent); }
 .pub-footer a { color: var(--sb-muted); text-decoration: none; }
 .pub-footer a:hover { color: var(--sb-accent); }
 .foot-sep { opacity: 0.6; }
+</style>
+
+<style>
+/* 下拉面板挂在 body 下，需全局样式 */
+.pub-nav-pop { padding: 6px 0 !important; border-radius: 10px !important; border: 1px solid var(--sb-hairline) !important; box-shadow: 0 8px 24px rgb(0 0 0 / .12) !important; }
+.pub-nav-pop .el-dropdown-menu__item { padding: 0; }
+.pub-nav-pop .el-dropdown-menu__item:hover { background: transparent; }
 </style>
