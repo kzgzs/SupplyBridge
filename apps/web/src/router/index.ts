@@ -8,9 +8,17 @@ const router = createRouter({
     { path: '/login', name: 'login', component: () => import('../views/auth/Login.vue'), meta: { public: true } },
     {
       path: '/',
+      component: () => import('../layouts/PublicLayout.vue'),
+      meta: { public: true },
+      children: [
+        { path: '', name: 'home', component: () => import('../views/public/Home.vue') },
+        { path: 'page/:slug', name: 'site-page', component: () => import('../views/public/SitePageView.vue') },
+      ],
+    },
+    {
+      path: '/',
       component: () => import('../layouts/AdminLayout.vue'),
       children: [
-        { path: '', redirect: '/dashboard' },
         { path: 'dashboard', name: 'dashboard', component: () => import('../views/dashboard/Dashboard.vue') },
         { path: 'orders', name: 'orders', component: () => import('../views/orders/Orders.vue') },
         { path: 'purchase-orders', name: 'purchase-orders', component: () => import('../views/procurement/PurchaseOrders.vue') },

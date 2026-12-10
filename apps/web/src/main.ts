@@ -5,6 +5,9 @@ import ElementPlus from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import { createI18n } from 'vue-i18n';
 import 'element-plus/dist/index.css';
+import 'element-plus/theme-chalk/dark/css-vars.css';
+import './styles/themes.css';
+import { initTheme } from './composables/useTheme';
 import App from './App.vue';
 import router from './router';
 import zhCN from './locales/zh-CN';
@@ -17,4 +20,5 @@ const i18n = createI18n({
   messages: { 'zh-CN': zhCN, 'en-US': enUS },
 });
 
+initTheme();
 createApp(App).use(createPinia()).use(router).use(i18n).use(ElementPlus, { locale: zhCn }).mount('#app');

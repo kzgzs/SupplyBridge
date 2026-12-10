@@ -3,6 +3,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { http } from '../../api/http';
+import RichTextEditor from '../../components/RichTextEditor.vue';
 
 const activeTab = ref('tenants');
 
@@ -14,6 +15,7 @@ const savingSettings = ref(false);
 
 interface TenantRow {
   id: string;
+  tenantNo: number;
   name: string;
   status: string;
   adminNote: string;
@@ -55,7 +57,7 @@ async function loadTenants() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadSettings(), loadTenants()]);
+  await Promise.all([loadSettings(), loadTenants(), loadPages()]);
 });
 
 async function saveRegistration() {
@@ -250,6 +252,102 @@ async function copyTenantId(id: string) {
   }
 }
 
+// ---------- 官网内容（CMS）：导航菜单自定义 + 富文本编辑 + 发布 ----------
+interface SitePageRow {
+  id: string;
+  slug: string;
+  title: string;
+  navLabel: string;
+  navOrder: number;
+  published: boolean;
+  contentHtml: string;
+}
+const sitePages = ref<SitePageRow[]>([]);
+const pageDialog = reactive({
+  visible: false,
+  id: '',
+  slug: '',
+  title: '',
+  navLabel: '',
+  navOrder: 0,
+  published: false,
+  contentHtml: '',
+});
+const savingPage = ref(false);
+
+async function loadPages() {
+  const { data } = await http.get('/platform/site-pages');
+  sitePages.value = data;
+}
+
+function openPageCreate() {
+  Object.assign(pageDialog, {
+    visible: true, id: '', slug: '', title: '', navLabel: '',
+    navOrder: (sitePages.value.length + 1) * 10, published: false, contentHtml: '',
+  });
+}
+
+function openPageEdit(row: SitePageRow) {
+  Object.assign(pageDialog, { visible: true, ...row });
+}
+
+async function savePage() {
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(pageDialog.slug)) {
+    ElMessage.warning('URL 短名只能用小写字母、数字、中划线，2-40 位，例如 about-us');
+    return;
+  }
+  if (pageDialog.title.trim().length < 2) {
+    ElMessage.warning('页面标题至少 2 个字');
+    return;
+  }
+  savingPage.value = true;
+  try {
+    const body = {
+      title: pageDialog.title.trim(),
+      navLabel: pageDialog.navLabel.trim() || pageDialog.title.trim(),
+      navOrder: Number(pageDialog.navOrder) || 0,
+      published: pageDialog.published,
+      contentHtml: pageDialog.contentHtml,
+    };
+    if (pageDialog.id) await http.patch(`/platform/site-pages/${pageDialog.id}`, body);
+    else await http.post('/platform/site-pages', { slug: pageDialog.slug, ...body });
+    ElMessage.success(pageDialog.published ? '已保存并发布，官网导航可见' : '已保存（未发布，官网不显示）');
+    pageDialog.visible = false;
+    await loadPages();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    savingPage.value = false;
+  }
+}
+
+async function togglePublish(row: SitePageRow) {
+  try {
+    await http.patch(`/platform/site-pages/${row.id}`, { published: !row.published });
+    ElMessage.success(!row.published ? '已发布，官网导航可见' : '已下线，官网不再显示');
+    await loadPages();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function removePage(row: SitePageRow) {
+  try {
+    await ElMessageBox.confirm(`删除页面「${row.title}」后官网对应导航与内容立即消失，确定删除？`, '删除官网页面', {
+      confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning',
+    });
+  } catch {
+    return;
+  }
+  try {
+    await http.delete(`/platform/site-pages/${row.id}`);
+    ElMessage.success('页面已删除');
+    await loadPages();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  }
+}
+
 async function clearCache() {
   try {
     await ElMessageBox.confirm(
@@ -298,10 +396,10 @@ async function clearCache() {
         <el-card class="block" shadow="never" style="margin-top: 16px">
           <template #header>租户列表（可停用 / 备注 / 调整服务期限 / 删除）</template>
           <el-table :data="tenants" size="small">
-            <el-table-column label="租户ID" width="120">
+            <el-table-column label="租户ID" width="90">
               <template #default="{ row }">
-                <span class="tid" :title="row.id">{{ row.id.slice(0, 8) }}…</span>
-                <el-button link type="primary" size="small" @click="copyTenantId(row.id)">复制</el-button>
+                <span class="tid" :title="'内部UUID：' + row.id">{{ row.tenantNo }}</span>
+                <el-button link type="primary" size="small" @click="copyTenantId(String(row.tenantNo))">复制</el-button>
               </template>
             </el-table-column>
             <el-table-column prop="name" label="租户" min-width="110" />
@@ -368,6 +466,34 @@ async function clearCache() {
         </el-card>
       </el-tab-pane>
 
+      <el-tab-pane label="官网内容" name="site">
+        <el-card class="block" shadow="never">
+          <template #header>官网页面与导航菜单（输入域名看到的公开网站）</template>
+          <p class="tip" style="margin: 0 0 12px">
+            首页自动展示系统功能与套餐价格；这里加的页面会出现在官网顶部导航。
+            顺序数字越小越靠前；「发布」开关打开后访客才看得到。站点标题与描述在「网站与 SEO」里改。
+          </p>
+          <el-button type="primary" size="small" @click="openPageCreate">新建页面</el-button>
+          <el-table :data="sitePages" size="small" style="margin-top: 12px">
+            <el-table-column prop="navOrder" label="顺序" width="60" />
+            <el-table-column prop="navLabel" label="导航名称" min-width="100" />
+            <el-table-column prop="title" label="页面标题" min-width="140" />
+            <el-table-column prop="slug" label="URL 短名" min-width="110" />
+            <el-table-column label="发布" width="80">
+              <template #default="{ row }">
+                <el-switch :model-value="row.published" @change="togglePublish(row)" />
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button size="small" @click="openPageEdit(row)">编辑</el-button>
+                <el-button size="small" type="danger" @click="removePage(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+      </el-tab-pane>
+
       <el-tab-pane label="系统邮箱" name="smtp">
         <el-card class="block" shadow="never">
           <template #header>
@@ -425,6 +551,34 @@ async function clearCache() {
         </el-card>
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog v-model="pageDialog.visible" :title="pageDialog.id ? '编辑官网页面' : '新建官网页面'" width="720px" top="6vh">
+      <el-form label-width="100px">
+        <el-form-item label="URL 短名" required>
+          <el-input v-model="pageDialog.slug" :disabled="Boolean(pageDialog.id)" placeholder="如 about-us（创建后不可改）" />
+        </el-form-item>
+        <el-form-item label="页面标题" required>
+          <el-input v-model="pageDialog.title" placeholder="如：关于我们 / 服务条款 / 新手指南" maxlength="80" />
+        </el-form-item>
+        <el-form-item label="导航名称">
+          <el-input v-model="pageDialog.navLabel" placeholder="留空则用页面标题" maxlength="20" />
+        </el-form-item>
+        <el-form-item label="导航顺序">
+          <el-input v-model.number="pageDialog.navOrder" placeholder="数字越小越靠前" />
+        </el-form-item>
+        <el-form-item label="立即发布">
+          <el-switch v-model="pageDialog.published" />
+          <span class="tip">关闭=仅保存草稿，官网不显示</span>
+        </el-form-item>
+        <el-form-item label="页面内容">
+          <RichTextEditor v-model="pageDialog.contentHtml" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pageDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="savingPage" @click="savePage">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

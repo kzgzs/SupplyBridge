@@ -259,6 +259,8 @@ enum AfterSalesShipmentDirection {
 
 model Tenant {
   id        String       @id @default(uuid()) @db.Uuid
+  // 对外展示的纯数字租户ID（自增唯一）；内部关联仍用 UUID
+  tenantNo  Int          @unique @default(autoincrement()) @map("tenant_no")
   name      String
   status    TenantStatus @default(TRIALING)
   planId    String?      @map("plan_id")
@@ -1415,6 +1417,21 @@ model PlatformIsvConfig {
 
 // ===== 第九十三阶段：平台级设置（注册开关 / SEO）=====
 // 单例行：注册默认关闭，租户由平台管理员在后台创建，防滥注册。
+// 官网 CMS 页面：超管后台自定义导航菜单 + 富文本内容 + 发布开关
+model SitePage {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  title       String
+  navLabel    String   @map("nav_label")
+  navOrder    Int      @default(0) @map("nav_order")
+  published   Boolean  @default(false)
+  contentHtml String   @default("") @map("content_html")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("site_pages")
+}
+
 model PlatformSetting {
   id                  String   @id @default(uuid()) @db.Uuid
   registrationEnabled Boolean  @default(false) @map("registration_enabled")
