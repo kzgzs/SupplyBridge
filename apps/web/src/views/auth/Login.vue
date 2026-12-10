@@ -41,6 +41,7 @@ onMounted(async () => {
 });
 
 async function submit() {
+  if (loading.value) return;
   loading.value = true;
   try {
     if (mode.value === 'login') {
@@ -75,17 +76,17 @@ async function submit() {
       </el-tabs>
       <el-form label-position="top" @submit.prevent="submit">
         <el-form-item label="邮箱">
-          <el-input v-model="form.email" autocomplete="email" placeholder="name@company.com" />
+          <el-input v-model="form.email" autocomplete="email" placeholder="name@company.com" @keyup.enter="submit" />
         </el-form-item>
         <el-form-item label="密码">
-          <el-input v-model="form.password" type="password" show-password autocomplete="current-password" />
+          <el-input v-model="form.password" type="password" show-password autocomplete="current-password" @keyup.enter="submit" />
         </el-form-item>
         <el-form-item v-if="mode === 'register'" label="租户名称">
-          <el-input v-model="form.tenantName" />
+          <el-input v-model="form.tenantName" @keyup.enter="submit" />
         </el-form-item>
         <el-form-item v-if="registrationEnabled === false" label="验证码">
           <div class="captcha-row">
-            <el-input v-model="form.captchaCode" maxlength="4" placeholder="字母数字混合，不区分大小写" />
+            <el-input v-model="form.captchaCode" maxlength="4" placeholder="字母数字混合，不区分大小写" @keyup.enter="submit" />
             <img
               v-if="captchaImage"
               :src="captchaImage"
