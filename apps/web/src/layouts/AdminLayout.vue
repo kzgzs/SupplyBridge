@@ -93,7 +93,7 @@ async function logout() {
 .user { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; color: var(--sb-ink); }
 /* 菜单配色走主题变量，换肤时侧栏同步变色；紧凑行高 */
 .aside :deep(.el-menu) { background: transparent; border-right: none; }
-.aside :deep(.el-menu-item) { color: var(--sb-sidebar-ink); background: transparent; height: 42px; line-height: 42px; font-size: 13px; }
+.aside :deep(.el-menu-item) { color: var(--sb-sidebar-ink); background: transparent; height: 44px; line-height: 44px; font-size: 14px; }
 /* 当前页菜单常亮：鼠标移开后仍能看到自己在哪一页 */
 .aside :deep(.el-menu-item.is-active) {
   background: var(--sb-sidebar-active) !important;

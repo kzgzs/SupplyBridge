@@ -33,7 +33,7 @@ export class CreateSitePageDto {
   contentHtml?: string;
 
   @IsOptional()
-  @IsIn(['CONTENT', 'GUESTBOOK'])
+  @IsIn(['CONTENT', 'GUESTBOOK', 'FOOTER'])
   kind?: string;
 
   @IsOptional()
@@ -73,7 +73,7 @@ export class UpdateSitePageDto {
   contentHtml?: string;
 
   @IsOptional()
-  @IsIn(['CONTENT', 'GUESTBOOK'])
+  @IsIn(['CONTENT', 'GUESTBOOK', 'FOOTER'])
   kind?: string;
 
   @IsOptional()

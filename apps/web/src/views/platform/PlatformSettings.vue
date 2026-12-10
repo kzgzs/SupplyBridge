@@ -252,6 +252,26 @@ async function copyTenantId(id: string) {
   }
 }
 
+// ---------- 租户编辑（超管） ----------
+const tenantEdit = reactive({ visible: false, id: '', name: '', adminNote: '', saving: false });
+function openTenantEdit(row: TenantRow) {
+  Object.assign(tenantEdit, { visible: true, id: row.id, name: row.name, adminNote: row.adminNote, saving: false });
+}
+async function saveTenantEdit() {
+  if (tenantEdit.name.trim().length < 2) { ElMessage.warning('租户名称至少 2 个字'); return; }
+  tenantEdit.saving = true;
+  try {
+    await http.patch(`/platform/tenants/${tenantEdit.id}`, { name: tenantEdit.name.trim(), adminNote: tenantEdit.adminNote });
+    ElMessage.success('租户已更新');
+    tenantEdit.visible = false;
+    await loadTenants();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    tenantEdit.saving = false;
+  }
+}
+
 // ---------- 官网内容（CMS）：导航菜单自定义 + 富文本编辑 + 发布 + 拖拽主次排序 + 在线留言 ----------
 interface SitePageRow {
   id: string;
@@ -476,24 +496,23 @@ async function clearCache() {
         <el-card class="block" shadow="never" style="margin-top: 16px">
           <template #header>租户列表（可停用 / 备注 / 调整服务期限 / 删除）</template>
           <el-table :data="tenants" size="small">
-            <el-table-column label="租户ID" width="90">
+            <el-table-column label="租户ID" width="64">
               <template #default="{ row }">
-                <span class="tid" :title="'内部UUID：' + row.id">{{ row.tenantNo }}</span>
-                <el-button link type="primary" size="small" @click="copyTenantId(String(row.tenantNo))">复制</el-button>
+                <span class="tid" title="点击复制租户ID" @click="copyTenantId(String(row.tenantNo))">{{ row.tenantNo }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="name" label="租户" min-width="110" />
-            <el-table-column label="状态" width="76">
+            <el-table-column label="状态" width="70">
               <template #default="{ row }">
                 <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'SUSPENDED' ? 'danger' : 'warning'" size="small">
                   {{ STATUS_LABEL[row.status] ?? row.status }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="管理员邮箱" min-width="150">
+            <el-table-column label="管理员邮箱" min-width="120">
               <template #default="{ row }">{{ row.adminEmails.join('、') || '—' }}</template>
             </el-table-column>
-            <el-table-column label="服务明细" min-width="150">
+            <el-table-column label="服务明细" min-width="130">
               <template #default="{ row }">
                 <template v-if="row.subscription">
                   <div>{{ row.subscription.planName }}（{{ row.subscription.priceMonthly }} {{ row.subscription.currency }}/月）</div>
@@ -502,22 +521,23 @@ async function clearCache() {
                 <span v-else class="tip" style="margin-left: 0">未开通（不限量）</span>
               </template>
             </el-table-column>
-            <el-table-column label="到期时间" min-width="150">
+            <el-table-column label="到期时间" min-width="100" show-overflow-tooltip>
               <template #default="{ row }">
                 <span v-if="row.subscription">{{ new Date(row.subscription.currentPeriodEnd).toLocaleString() }}</span>
                 <span v-else class="tip" style="margin-left: 0">—</span>
               </template>
             </el-table-column>
-            <el-table-column label="备注" min-width="90">
+            <el-table-column label="备注" min-width="70">
               <template #default="{ row }">{{ row.adminNote || '—' }}</template>
             </el-table-column>
-            <el-table-column prop="memberCount" label="成员" width="52" />
-            <el-table-column label="操作" width="232">
+            <el-table-column prop="memberCount" label="成员" width="50" />
+            <el-table-column label="操作" min-width="170">
               <template #default="{ row }">
                 <div class="tenant-ops">
                   <el-button size="small" :loading="busyTenantId === row.id" @click="toggleTenant(row)">
                     {{ row.status === 'SUSPENDED' ? '启用' : '停用' }}
                   </el-button>
+                  <el-button size="small" type="primary" plain @click="openTenantEdit(row)">编辑</el-button>
                   <el-button size="small" @click="editNote(row)">备注</el-button>
                   <el-button size="small" :loading="busyTenantId === row.id" @click="adjustPeriod(row)">期限</el-button>
                   <el-button size="small" type="danger" :loading="busyTenantId === row.id" @click="removeTenant(row)">删除</el-button>
@@ -652,7 +672,22 @@ async function clearCache() {
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="pageDialog.visible" :title="pageDialog.id ? '编辑官网页面' : '新建官网页面'" width="720px" top="6vh">
+    <el-dialog v-model="tenantEdit.visible" title="编辑租户" width="480px" :close-on-click-modal="false" :close-on-press-escape="false">
+      <el-form label-width="90px">
+        <el-form-item label="租户名称" required>
+          <el-input v-model="tenantEdit.name" maxlength="80" />
+        </el-form-item>
+        <el-form-item label="内部备注">
+          <el-input v-model="tenantEdit.adminNote" type="textarea" :rows="3" maxlength="500" placeholder="只有超管能看到" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="tenantEdit.visible = false">取消</el-button>
+        <el-button type="primary" :loading="tenantEdit.saving" @click="saveTenantEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="pageDialog.visible" :title="pageDialog.id ? '编辑官网页面' : '新建官网页面'" width="720px" top="6vh" :close-on-click-modal="false" :close-on-press-escape="false">
       <el-form label-width="100px">
         <el-form-item label="URL 短名" required>
           <el-input v-model="pageDialog.slug" :disabled="Boolean(pageDialog.id)" placeholder="如 about-us（创建后不可改）" />
@@ -670,6 +705,7 @@ async function clearCache() {
           <el-select v-model="pageDialog.kind" style="width: 200px">
             <el-option label="内容页（富文本）" value="CONTENT" />
             <el-option label="在线留言（表单+邮件）" value="GUESTBOOK" />
+            <el-option label="页脚（官网底部自定义内容）" value="FOOTER" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="pageDialog.kind === 'GUESTBOOK'" label="接收邮箱">
@@ -724,7 +760,8 @@ async function clearCache() {
 /* 操作按钮允许换行，表格整体不产生横向滚动，状态标签始终紧跟租户名 */
 .tenant-ops { display: flex; flex-wrap: wrap; gap: 4px; }
 .tenant-ops .el-button + .el-button { margin-left: 0; }
-.tid { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #606266; margin-right: 4px; }
+.tid { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #606266; cursor: pointer; }
+.tid:hover { color: var(--sb-accent); text-decoration: underline; }
 /* 官网页面拖拽列表 */
 .cms-list { margin-top: 12px; display: grid; gap: 4px; }
 .cms-row {

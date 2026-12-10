@@ -169,6 +169,22 @@ export class PlatformService {
     return { id: updated.id, adminNote: updated.adminNote ?? '' };
   }
 
+  /** 超管编辑租户基本信息（名称/内部备注） */
+  async updateTenant(tenantId: string, dto: { name?: string; adminNote?: string }, actorId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new BadRequestException('租户不存在');
+    const name = dto.name !== undefined ? dto.name.trim() : tenant.name;
+    if (name.length < 2) throw new BadRequestException('租户名称至少 2 个字');
+    const updated = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { name, ...(dto.adminNote !== undefined ? { adminNote: dto.adminNote || null } : {}) },
+    });
+    await this.prisma.auditLog.create({
+      data: { tenantId, actorId, action: 'platform.tenant.update', resourceType: 'tenant', targetId: tenantId },
+    });
+    return { id: updated.id, name: updated.name, adminNote: updated.adminNote ?? '' };
+  }
+
   /** 增减服务期限（天）。无订阅时按 planCode（默认 FREE）新开一个周期。 */
   async adjustServicePeriod(tenantId: string, days: number, planCode: string | undefined, actorId: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });

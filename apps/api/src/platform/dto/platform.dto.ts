@@ -81,6 +81,19 @@ export class UpdateTenantNoteDto {
   note!: string;
 }
 
+export class UpdateTenantDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  adminNote?: string;
+}
+
 export class AdjustServicePeriodDto {
   /** 正数=增加天数，负数=减少天数 */
   @IsInt()

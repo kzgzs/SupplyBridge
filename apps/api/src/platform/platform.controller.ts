@@ -5,7 +5,7 @@ import { Public } from '../auth/decorators/auth.decorators';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import { PlatformService } from './platform.service';
-import { AdjustServicePeriodDto, CreateTenantDto, UpdatePlatformSettingsDto, UpdateTenantNoteDto, UpdateTenantStatusDto } from './dto/platform.dto';
+import { AdjustServicePeriodDto, CreateTenantDto, UpdatePlatformSettingsDto, UpdateTenantDto, UpdateTenantNoteDto, UpdateTenantStatusDto } from './dto/platform.dto';
 
 @Controller('platform')
 export class PlatformController {
@@ -40,6 +40,12 @@ export class PlatformController {
   @Post('tenants')
   createTenant(@CurrentUser() user: AccessTokenPayload, @Body() dto: CreateTenantDto) {
     return this.platform.createTenant(dto, user.sub);
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Patch('tenants/:id')
+  tenantUpdate(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string, @Body() dto: UpdateTenantDto) {
+    return this.platform.updateTenant(id, dto, user.sub);
   }
 
   @Roles('PLATFORM_ADMIN')

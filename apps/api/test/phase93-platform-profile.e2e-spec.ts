@@ -15,6 +15,8 @@ import { AuthService } from '../src/auth/auth.service';
 import { ProfileService } from '../src/auth/profile.service';
 import { MailerService } from '../src/auth/mailer.service';
 import { PlatformService } from '../src/platform/platform.service';
+import { BillingService } from '../src/billing/billing.service';
+import { SiteService } from '../src/site/site.service';
 
 const prisma = new PrismaClient();
 const redis = new RedisService();
@@ -26,10 +28,14 @@ const auth = new AuthService(prisma, passwords, tokens, limiter, captcha);
 const mailer = new MailerService();
 const profile = new ProfileService(prisma, redis, mailer);
 const platform = new PlatformService(prisma, redis, passwords, mailer);
+const billing = new BillingService(prisma, passwords);
+const site = new SiteService(prisma, mailer);
 
 const suffix = `${Date.now()}-${randomBytes(2).toString('hex')}`;
 const createdUserIds: string[] = [];
 const createdTenantIds: string[] = [];
+const createdPlanCodes: string[] = [];
+const createdPageSlugs: string[] = [];
 const issuedRefreshTokens: string[] = [];
 let ipSeq = 0;
 const freshIp = () => `10.93.0.${++ipSeq}`;
@@ -60,6 +66,8 @@ afterAll(async () => {
   for (const t of issuedRefreshTokens) await tokens.revokeRefresh(t);
   await prisma.auditLog.deleteMany({ where: { actorId: { in: createdUserIds } } });
   await prisma.tenant.deleteMany({ where: { id: { in: createdTenantIds } } });
+  await prisma.subscriptionPlan.deleteMany({ where: { code: { in: createdPlanCodes } } });
+  await prisma.sitePage.deleteMany({ where: { slug: { in: createdPageSlugs } } });
   await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
   await prisma.platformSetting.deleteMany({});
   await redis.client.del('cache:p93-test', 'sb:cache:p93-test', 'auth:p93-keep');
@@ -249,5 +257,40 @@ describe('系统邮箱（后台 SMTP 配置）', () => {
     expect(r.offlineCode).toMatch(/^\d{6}$/);
     delete process.env.SMTP_HOST;
     await expect(platform.testSmtp(createdUserIds[0])).rejects.toThrow('未配置系统邮箱');
+  });
+});
+
+describe('v1.6.0：租户编辑 / 套餐改码 / 页脚页', () => {
+  it('超管编辑租户名称与备注并留审计；过短名称拒绝', async () => {
+    const tid = createdTenantIds[createdTenantIds.length - 1];
+    const r = await platform.updateTenant(tid, { name: `改名租户-${suffix}`, adminNote: '内部备注' }, createdUserIds[0]);
+    expect(r.name).toBe(`改名租户-${suffix}`);
+    expect(r.adminNote).toBe('内部备注');
+    const audit = await prisma.auditLog.findFirst({ where: { actorId: createdUserIds[0], action: 'platform.tenant.update', targetId: tid } });
+    expect(audit).toBeTruthy();
+    await expect(platform.updateTenant(tid, { name: 'x' }, createdUserIds[0])).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('套餐代码可修改；改成已存在代码被拒', async () => {
+    const hex = randomBytes(2).toString('hex').toUpperCase();
+    const a = `T93A${hex}`;
+    const b = `T93B${hex}`;
+    const c = `T93C${hex}`;
+    createdPlanCodes.push(a, b, c);
+    await billing.createPlan({ code: a, name: '改码甲', maxStores: 1, maxMonthlyOrders: 10, priceMonthly: 0, currency: 'CNY', features: [], isActive: true });
+    await billing.createPlan({ code: c, name: '占位丙', maxStores: 1, maxMonthlyOrders: 10, priceMonthly: 0, currency: 'CNY', features: [], isActive: true });
+    const r = await billing.updatePlan(a, { code: b, name: '改码乙' });
+    expect(r.code).toBe(b);
+    expect(r.name).toBe('改码乙');
+    await expect(billing.updatePlan(b, { code: c })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('页脚类型页面：公开接口返回 footerHtml 且不出现在导航列表', async () => {
+    const slug = `p93-foot-${randomBytes(2).toString('hex')}`;
+    createdPageSlugs.push(slug);
+    await site.createPage({ slug, title: '页脚', navLabel: '页脚', kind: 'FOOTER', contentHtml: '<p>自定义页脚内容</p>', published: true });
+    const pub = await site.publicSite();
+    expect(pub.footerHtml).toContain('自定义页脚内容');
+    expect(pub.pages.some((p) => p.slug === slug)).toBe(false);
   });
 });
