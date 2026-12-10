@@ -10,7 +10,7 @@ import {
   ReservationStatus,
 } from '@prisma/client';
 import { createHash } from 'node:crypto';
-import { MockSupplierConnector } from '../connectors/mock-supplier.connector';
+import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import type { PurchaseOrderExistenceRecord, SupplierOrderRecord } from '../connectors/connector-sdk';
 import { isAmbiguousConnectorCode } from '../connectors/connector-sdk';
 import { FulfillmentStateService } from '../fulfillment/state-machine';
@@ -33,7 +33,7 @@ export class PurchaseVerificationService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly connector: MockSupplierConnector,
+    private readonly connector: SupplierConnectorRouter,
     private readonly states: FulfillmentStateService,
     private readonly redis: RedisService,
     private readonly reservations: InventoryReservationService,

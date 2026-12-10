@@ -38,8 +38,19 @@ export const growthApi = {
   // 支付
   paymentProviders: () => http.get('/payments/providers').then((r) => r.data),
   createCharge: (dto: unknown) => http.post('/payments/charge', dto).then((r) => r.data),
+  purchasePlan: (dto: { planCode: string; provider: string; returnUrl?: string }) => http.post('/payments/purchase', dto).then((r) => r.data),
+  sandboxConfirm: (outTradeNo: string) => http.post('/payments/sandbox-confirm', { outTradeNo }).then((r) => r.data),
   refund: (dto: unknown) => http.post('/payments/refund', dto).then((r) => r.data),
   transactions: () => http.get('/payments/transactions').then((r) => r.data),
+  // 支付网关后台配置（超管）
+  paymentAdminConfig: () => http.get('/payments/admin/config').then((r) => r.data),
+  setPaymentConfig: (provider: string, dto: { enabled?: boolean; config?: Record<string, string> }) => http.put(`/payments/admin/config/${provider}`, dto).then((r) => r.data),
+  setPaymentSandbox: (enabled: boolean | null) => http.post('/payments/admin/sandbox', { enabled }).then((r) => r.data),
+  // 自定义供应链渠道
+  customChannelConfig: () => http.get('/channels/custom/config').then((r) => r.data),
+  saveCustomChannel: (dto: { name: string; baseUrl: string; token?: string; enabled?: boolean }) => http.put('/channels/custom/config', dto).then((r) => r.data),
+  testCustomChannel: () => http.post('/channels/custom/test').then((r) => r.data),
+  importCustomProducts: () => http.post('/channels/custom/import-products').then((r) => r.data),
   // 1688 ISV 第三方模式
   isvConfig: () => http.get('/isv/config').then((r) => r.data),
   setIsvConfig: (dto: unknown) => http.put('/isv/config', dto).then((r) => r.data),

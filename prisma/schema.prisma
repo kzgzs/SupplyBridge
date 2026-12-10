@@ -263,6 +263,8 @@ model Tenant {
   status    TenantStatus @default(TRIALING)
   planId    String?      @map("plan_id")
   timeZone  String?      @default("Asia/Shanghai") @map("time_zone")
+  // 超管对租户的内部备注（仅平台侧可见）
+  adminNote String?      @map("admin_note")
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
@@ -302,6 +304,8 @@ model Tenant {
   openApiKeys                    OpenApiKey[]
   eventSubscriptions             EventSubscription[]
   openApiDeliveries              OpenApiDelivery[]
+  // 自定义供应链渠道（租户对接站长自建供应链网站）
+  customChannelConfig            CustomChannelConfig?
 
   @@map("tenants")
 }
@@ -472,6 +476,8 @@ model Supplier {
   contactEmail String?        @map("contact_email")
   contactPhone String?        @map("contact_phone")
   settings     Json?
+  // 供货渠道类型：MOCK 演示 / ALIBABA 1688 / CUSTOM 自定义供应链网站
+  channelType  String         @default("MOCK") @map("channel_type")
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
 
@@ -1375,6 +1381,9 @@ model PaymentTransaction {
   provider        PaymentProvider
   outTradeNo      String          @unique @map("out_trade_no")
   purpose         String
+  // 订阅购买：套餐 code 与服务天数（回调成功后按此开通/续费）
+  planCode        String?         @map("plan_code")
+  serviceDays     Int?            @map("service_days")
   amount          Decimal         @db.Decimal(14, 4)
   currency        String          @default("CNY")
   status          PaymentStatus   @default(CREATED)
@@ -1418,9 +1427,37 @@ model PlatformSetting {
   smtpUser            String?  @map("smtp_user")
   smtpPassEnc         String?  @map("smtp_pass_enc")
   smtpFrom            String?  @map("smtp_from")
+  // 支付沙箱开关：null=跟随 .env（PAYMENTS_SANDBOX）；true/false=后台显式覆盖
+  paymentsSandbox     Boolean? @map("payments_sandbox")
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+// 超管后台配置的支付网关凭据（加密存储；.env 作兜底；provider 唯一）
+model PaymentGatewayConfig {
+  provider   PaymentProvider @id
+  configEnc  String?         @map("config_enc")
+  enabled    Boolean         @default(true)
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+
+  @@map("payment_gateway_configs")
+}
+
+// 租户自定义供应链渠道：对接站长自建供应链网站（标准 REST 契约）
+model CustomChannelConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @unique @map("tenant_id") @db.Uuid
+  name      String
+  baseUrl   String   @map("base_url")
+  tokenEnc  String?  @map("token_enc")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("custom_channel_configs")
 }
 
 // ===== 第九十一/九十二阶段：开放 API / 事件订阅 =====

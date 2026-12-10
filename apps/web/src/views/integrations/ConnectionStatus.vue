@@ -4,12 +4,15 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { integrationsApi, type GateStatus, type IntegrationAccount } from '../../api/integrations';
+import { growthApi } from '../../api/growth';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
 import HelpTip from '../../components/HelpTip.vue';
 import {
   accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
   hasEncryptedCredentials, liveProcurementLabel,
 } from './connection-status.display';
+
+const activeTab = ref('alibaba');
 
 const loading = ref(false);
 const loadError = ref('');
@@ -51,11 +54,83 @@ async function onToggleShared(account: IntegrationAccount, shared: boolean) {
   }
 }
 onMounted(load);
+
+// ── 自定义供应链渠道 ─────────────────────────────────
+const custom = ref({ configured: false, name: '', baseUrl: '', hasToken: false, enabled: true });
+const customForm = ref({ name: '', baseUrl: '', token: '', enabled: true });
+const savingCustom = ref(false);
+const testingCustom = ref(false);
+const importingCustom = ref(false);
+
+async function loadCustom() {
+  try {
+    const r = await growthApi.customChannelConfig();
+    custom.value = { ...custom.value, ...r };
+    customForm.value.name = r.name;
+    customForm.value.baseUrl = r.baseUrl;
+    customForm.value.enabled = r.enabled;
+    customForm.value.token = '';
+  } catch {
+    // 配置不存在时保持默认
+  }
+}
+
+async function saveCustom() {
+  if (!customForm.value.name.trim() || !customForm.value.baseUrl.trim()) {
+    ElMessage.warning('请填写渠道名称和网站地址');
+    return;
+  }
+  savingCustom.value = true;
+  try {
+    const r = await growthApi.saveCustomChannel({
+      name: customForm.value.name.trim(),
+      baseUrl: customForm.value.baseUrl.trim(),
+      enabled: customForm.value.enabled,
+      ...(customForm.value.token.trim() ? { token: customForm.value.token.trim() } : {}),
+    });
+    custom.value = { ...custom.value, ...r };
+    customForm.value.token = '';
+    ElMessage.success('自定义渠道配置已保存');
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    savingCustom.value = false;
+  }
+}
+
+async function testCustom() {
+  testingCustom.value = true;
+  try {
+    const r = await growthApi.testCustomChannel();
+    if (r.ok) ElMessage.success('连接成功！对方网站接口正常');
+    else ElMessage.error(`连接失败：${r.error}`);
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    testingCustom.value = false;
+  }
+}
+
+async function importCustom() {
+  importingCustom.value = true;
+  try {
+    const r = await growthApi.importCustomProducts();
+    ElMessage.success(`已导入 ${r.imported} 个供货商品，去「供货商品 / 商品映射」里和你的商城商品配对即可`);
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    importingCustom.value = false;
+  }
+}
+
+onMounted(loadCustom);
 </script>
 
 <template>
   <div>
-    <el-page-header content="1688 连接状态（只读）" />
+    <el-page-header content="商城与供应链连接" />
+    <el-tabs v-model="activeTab" type="border-card" style="margin-top: 12px">
+      <el-tab-pane label="1688 连接" name="alibaba">
     <HelpTip title="商城绑定与 1688 自用接入（自有服务器，不上架服务市场）" anchor="store" style="margin-top: 12px">
       <p><b>第一步：绑定商城。</b>创建商店后把 5 项参数填进站长自己 WP 的 SupplyBridge 插件设置页：</p>
       <pre>saas_url        = https://sb.你的域名.com
@@ -143,5 +218,49 @@ webhook_secret  = 控制台生成（推单签名密钥）</pre>
     </el-card>
 
     <AlibabaBindingManager />
+      </el-tab-pane>
+
+      <el-tab-pane label="自定义供应链渠道" name="custom">
+        <HelpTip title="把自己的商店连到任意供应链网站（大白话）" anchor="custom-channel">
+          <p>除了 1688，你还可以把商店连到<b>任何按标准接口提供商品和下单能力的供应链网站</b>（比如站长自建的供应链站）。</p>
+          <p>用法三步：① 填对方网站地址和访问 Token → 保存；② 点「测试连接」确认通了；③ 点「导入商品」把对方商品拉进来，再去「商品映射」和你商城里的商品配对。之后订单就会自动推到对方网站。</p>
+          <p>对方网站需要实现的接口清单（给站长/开发者看）：</p>
+          <pre>GET  /api/v1/ping                            → { "ok": true }
+GET  /api/v1/products?page=1&amp;pageSize=100    → { "items": [{ "productId", "title", "costPrice", "currency", "minOrderQty?", "quantity?" }], "nextCursor?" }
+GET  /api/v1/products/{productId}            → 单个商品（同上字段）
+GET  /api/v1/products/{productId}/inventory  → { "quantity": 100 }
+POST /api/v1/orders                          → { "orderNumber", "status", "createdAt" }（请求头 Idempotency-Key 防重复下单）
+GET  /api/v1/orders/by-key/{key}             → 同上；404=订单不存在
+POST /api/v1/orders/by-key/{key}/cancel      → { "ok": true }
+GET  /api/v1/orders/by-key/{key}/shipment    → { "carrier", "trackingNumber", "status", "shippedAt?", "deliveredAt?" }</pre>
+          <p>鉴权：请求头 <code>Authorization: Bearer &lt;Token&gt;</code>。订单状态取值：RECEIVED / ACCEPTED / REJECTED / CANCELLED / SHIPPED；物流状态：PENDING / SHIPPED / IN_TRANSIT / DELIVERED。</p>
+        </HelpTip>
+
+        <el-card shadow="never" style="margin-top: 12px">
+          <template #header>
+            渠道配置
+            <el-tag v-if="custom.configured" type="success" size="small" style="margin-left: 8px">已配置</el-tag>
+            <el-tag v-else type="info" size="small" style="margin-left: 8px">未配置</el-tag>
+          </template>
+          <el-form label-width="140px" style="max-width: 640px">
+            <el-form-item label="渠道名称" required>
+              <el-input v-model="customForm.name" placeholder="例如：我的供应链站" />
+            </el-form-item>
+            <el-form-item label="网站地址" required>
+              <el-input v-model="customForm.baseUrl" placeholder="https://supply.你的域名.com（不带 /api 后缀）" />
+            </el-form-item>
+            <el-form-item label="访问 Token">
+              <el-input v-model="customForm.token" type="password" show-password :placeholder="custom.hasToken ? '已保存，留空则不修改' : '对方网站发给你的访问令牌（选填）'" />
+            </el-form-item>
+            <el-form-item label="启用渠道">
+              <el-switch v-model="customForm.enabled" />
+            </el-form-item>
+            <el-button type="primary" :loading="savingCustom" @click="saveCustom">保存配置</el-button>
+            <el-button :loading="testingCustom" @click="testCustom">测试连接</el-button>
+            <el-button type="success" :loading="importingCustom" @click="importCustom">导入商品</el-button>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>

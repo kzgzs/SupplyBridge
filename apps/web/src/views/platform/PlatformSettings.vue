@@ -4,15 +4,33 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { http } from '../../api/http';
 
+const activeTab = ref('tenants');
+
 const settings = reactive({ registrationEnabled: false, seoTitle: '', seoKeywords: '', seoDescription: '' });
 const smtp = reactive({ host: '', port: 465, user: '', pass: '', from: '', configured: false });
 const savingSmtp = ref(false);
 const testingSmtp = ref(false);
 const savingSettings = ref(false);
-const tenants = ref<Array<{ id: string; name: string; status: string; createdAt: string; memberCount: number; adminEmails: string[] }>>([]);
+
+interface TenantRow {
+  id: string;
+  name: string;
+  status: string;
+  adminNote: string;
+  createdAt: string;
+  memberCount: number;
+  adminEmails: string[];
+  subscription: { planCode: string; planName: string; status: string; currentPeriodEnd: string } | null;
+}
+const tenants = ref<TenantRow[]>([]);
 const creating = ref(false);
 const clearing = ref(false);
+const busyTenantId = ref('');
 const newTenant = reactive({ tenantName: '', adminEmail: '', adminPassword: '', adminName: '' });
+
+const STATUS_LABEL: Record<string, string> = {
+  TRIALING: '试用中', ACTIVE: '正常', PAST_DUE: '已到期', SUSPENDED: '已停用', CLOSED: '已关闭',
+};
 
 async function loadSettings() {
   const { data } = await http.get('/platform/settings');
@@ -56,7 +74,7 @@ async function saveSettings() {
       seoKeywords: settings.seoKeywords || null,
       seoDescription: settings.seoDescription || null,
     });
-    ElMessage.success('平台设置已保存，登录页刷新后生效');
+    ElMessage.success('网站标题与 SEO 已保存，登录页刷新后生效');
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e));
   } finally {
@@ -96,14 +114,18 @@ async function testSmtp() {
 }
 
 async function createTenant() {
-  if (!newTenant.tenantName || !newTenant.adminEmail || newTenant.adminPassword.length < 10) {
-    ElMessage.warning('请填写租户名称、管理员邮箱，密码至少 10 位');
+  if (newTenant.tenantName.trim().length < 2) {
+    ElMessage.warning('租户名称至少 2 个字');
+    return;
+  }
+  if (!newTenant.adminEmail || newTenant.adminPassword.length < 10) {
+    ElMessage.warning('请填写管理员邮箱，密码至少 10 位');
     return;
   }
   creating.value = true;
   try {
     const { data } = await http.post('/platform/tenants', {
-      tenantName: newTenant.tenantName,
+      tenantName: newTenant.tenantName.trim(),
       adminEmail: newTenant.adminEmail,
       adminPassword: newTenant.adminPassword,
       adminName: newTenant.adminName || undefined,
@@ -118,6 +140,94 @@ async function createTenant() {
     ElMessage.error(e instanceof Error ? e.message : String(e));
   } finally {
     creating.value = false;
+  }
+}
+
+async function toggleTenant(row: TenantRow) {
+  const suspend = row.status !== 'SUSPENDED';
+  try {
+    await ElMessageBox.confirm(
+      suspend ? `停用「${row.name}」后，该租户所有成员将无法登录和使用系统。确定停用？` : `恢复「${row.name}」为正常状态？`,
+      suspend ? '停用租户' : '启用租户',
+      { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  busyTenantId.value = row.id;
+  try {
+    await http.patch(`/platform/tenants/${row.id}/status`, { status: suspend ? 'SUSPENDED' : 'ACTIVE' });
+    ElMessage.success(suspend ? '已停用' : '已启用');
+    await loadTenants();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    busyTenantId.value = '';
+  }
+}
+
+async function editNote(row: TenantRow) {
+  let value: string;
+  try {
+    const r = await ElMessageBox.prompt('给这个租户写个内部备注（只有超管能看到）', `备注「${row.name}」`, {
+      confirmButtonText: '保存', cancelButtonText: '取消', inputValue: row.adminNote, inputType: 'textarea',
+    });
+    value = r.value ?? '';
+  } catch {
+    return;
+  }
+  try {
+    await http.patch(`/platform/tenants/${row.id}/note`, { note: value });
+    ElMessage.success('备注已保存');
+    await loadTenants();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function adjustPeriod(row: TenantRow) {
+  let value: string;
+  try {
+    const r = await ElMessageBox.prompt(
+      '输入天数：正数=延长，负数=缩短。例如 30 表示加一个月，-7 表示减一周。没有订阅的租户会按免费版开一个周期。',
+      `调整「${row.name}」服务期限`,
+      { confirmButtonText: '确定', cancelButtonText: '取消', inputValue: '30', inputPattern: /^-?\d{1,4}$/, inputErrorMessage: '请输入整数天数' },
+    );
+    value = r.value;
+  } catch {
+    return;
+  }
+  busyTenantId.value = row.id;
+  try {
+    const { data } = await http.patch(`/platform/tenants/${row.id}/service-period`, { days: Number(value) });
+    ElMessage.success(`服务期限已调整，到期时间：${new Date(data.currentPeriodEnd).toLocaleDateString()}`);
+    await loadTenants();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    busyTenantId.value = '';
+  }
+}
+
+async function removeTenant(row: TenantRow) {
+  try {
+    await ElMessageBox.confirm(
+      `删除「${row.name}」会连带删除它的全部店铺、订单、商品等业务数据，且无法恢复！确定删除？`,
+      '删除租户（危险操作）',
+      { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'error' },
+    );
+  } catch {
+    return;
+  }
+  busyTenantId.value = row.id;
+  try {
+    await http.delete(`/platform/tenants/${row.id}`);
+    ElMessage.success('租户已删除');
+    await loadTenants();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    busyTenantId.value = '';
   }
 }
 
@@ -145,102 +255,143 @@ async function clearCache() {
 
 <template>
   <div class="platform-page">
-    <el-card class="block">
-      <template #header>注册与安全</template>
-      <el-form label-width="120px">
-        <el-form-item label="开放自助注册">
-          <el-switch v-model="settings.registrationEnabled" @change="saveRegistration" />
-          <span class="tip">
-            {{ settings.registrationEnabled
-              ? '登录页显示「登录 / 注册租户」两个入口，任何人可自助开户。'
-              : '登录页仅一个登录表单（超管与租户共用）+ 图形验证码；新租户只能由超管在下方创建，防滥注册。' }}
-          </span>
-        </el-form-item>
-      </el-form>
-    </el-card>
+    <el-tabs v-model="activeTab" type="border-card">
+      <el-tab-pane label="租户管理" name="tenants">
+        <el-card class="block" shadow="never">
+          <template #header>创建租户（注册关闭时的开户通道）</template>
+          <el-form label-width="120px" class="create-form">
+            <el-form-item label="租户名称" required>
+              <el-input v-model="newTenant.tenantName" placeholder="例如：某某电商工作室（至少 2 个字）" />
+            </el-form-item>
+            <el-form-item label="管理员邮箱" required>
+              <el-input v-model="newTenant.adminEmail" placeholder="租户管理员登录邮箱" />
+            </el-form-item>
+            <el-form-item label="初始密码" required>
+              <el-input v-model="newTenant.adminPassword" type="password" show-password placeholder="至少 10 位，告知租户后建议自行修改" />
+            </el-form-item>
+            <el-form-item label="管理员姓名">
+              <el-input v-model="newTenant.adminName" placeholder="选填" />
+            </el-form-item>
+            <el-button type="primary" :loading="creating" @click="createTenant">创建租户</el-button>
+          </el-form>
+        </el-card>
 
-    <el-card class="block">
-      <template #header>创建租户（注册关闭时的开户通道）</template>
-      <el-form label-width="120px" class="create-form">
-        <el-form-item label="租户名称" required>
-          <el-input v-model="newTenant.tenantName" placeholder="例如：某某电商工作室" />
-        </el-form-item>
-        <el-form-item label="管理员邮箱" required>
-          <el-input v-model="newTenant.adminEmail" placeholder="租户管理员登录邮箱" />
-        </el-form-item>
-        <el-form-item label="初始密码" required>
-          <el-input v-model="newTenant.adminPassword" type="password" show-password placeholder="至少 10 位，告知租户后建议自行修改" />
-        </el-form-item>
-        <el-form-item label="管理员姓名">
-          <el-input v-model="newTenant.adminName" placeholder="选填" />
-        </el-form-item>
-        <el-button type="primary" :loading="creating" @click="createTenant">创建租户</el-button>
-      </el-form>
-      <el-table :data="tenants" size="small" class="tenant-table">
-        <el-table-column prop="name" label="租户" min-width="140" />
-        <el-table-column prop="status" label="状态" width="100" />
-        <el-table-column label="管理员邮箱" min-width="200">
-          <template #default="{ row }">{{ row.adminEmails.join('、') || '—' }}</template>
-        </el-table-column>
-        <el-table-column prop="memberCount" label="成员数" width="80" />
-        <el-table-column label="创建时间" width="170">
-          <template #default="{ row }">{{ new Date(row.createdAt).toLocaleString() }}</template>
-        </el-table-column>
-      </el-table>
-    </el-card>
+        <el-card class="block" shadow="never" style="margin-top: 16px">
+          <template #header>租户列表（可停用 / 备注 / 调整服务期限 / 删除）</template>
+          <el-table :data="tenants" size="small">
+            <el-table-column prop="name" label="租户" min-width="130" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'SUSPENDED' ? 'danger' : 'warning'" size="small">
+                  {{ STATUS_LABEL[row.status] ?? row.status }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="管理员邮箱" min-width="180">
+              <template #default="{ row }">{{ row.adminEmails.join('、') || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="套餐 / 到期" min-width="160">
+              <template #default="{ row }">
+                <template v-if="row.subscription">
+                  {{ row.subscription.planName }}
+                  <span class="tip">至 {{ new Date(row.subscription.currentPeriodEnd).toLocaleDateString() }}</span>
+                </template>
+                <span v-else class="tip">未开通（不限量）</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="备注" min-width="120">
+              <template #default="{ row }">{{ row.adminNote || '—' }}</template>
+            </el-table-column>
+            <el-table-column prop="memberCount" label="成员" width="60" />
+            <el-table-column label="操作" width="270" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" :loading="busyTenantId === row.id" @click="toggleTenant(row)">
+                  {{ row.status === 'SUSPENDED' ? '启用' : '停用' }}
+                </el-button>
+                <el-button size="small" @click="editNote(row)">备注</el-button>
+                <el-button size="small" :loading="busyTenantId === row.id" @click="adjustPeriod(row)">期限</el-button>
+                <el-button size="small" type="danger" :loading="busyTenantId === row.id" @click="removeTenant(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+      </el-tab-pane>
 
-    <el-card class="block">
-      <template #header>SEO 增强（站点标题 / 关键词 / 描述）</template>
-      <el-form label-width="120px">
-        <el-form-item label="站点标题">
-          <el-input v-model="settings.seoTitle" placeholder="例如：SupplyBridge 供应链自动推单平台" maxlength="120" show-word-limit />
-        </el-form-item>
-        <el-form-item label="关键词">
-          <el-input v-model="settings.seoKeywords" placeholder="逗号分隔，例如：供应链,自动推单,1688,WooCommerce" maxlength="255" show-word-limit />
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="settings.seoDescription" type="textarea" :rows="3" placeholder="一句话介绍站点，显示在搜索结果摘要中" maxlength="500" show-word-limit />
-        </el-form-item>
-      </el-form>
-      <el-button type="primary" :loading="savingSettings" @click="saveSettings">保存设置</el-button>
-    </el-card>
+      <el-tab-pane label="网站与 SEO" name="seo">
+        <el-card class="block" shadow="never">
+          <template #header>网站标题 / 关键词 / 描述（显示在浏览器标签与搜索结果里）</template>
+          <el-form label-width="120px">
+            <el-form-item label="站点标题">
+              <el-input v-model="settings.seoTitle" placeholder="例如：SupplyBridge 供应链自动推单平台" maxlength="120" show-word-limit />
+            </el-form-item>
+            <el-form-item label="关键词">
+              <el-input v-model="settings.seoKeywords" placeholder="逗号分隔，例如：供应链,自动推单,1688,WooCommerce" maxlength="255" show-word-limit />
+            </el-form-item>
+            <el-form-item label="描述">
+              <el-input v-model="settings.seoDescription" type="textarea" :rows="3" placeholder="一句话介绍站点，显示在搜索结果摘要中" maxlength="500" show-word-limit />
+            </el-form-item>
+          </el-form>
+          <el-button type="primary" :loading="savingSettings" @click="saveSettings">保存设置</el-button>
+        </el-card>
+      </el-tab-pane>
 
-    <el-card class="block">
-      <template #header>
-        系统邮箱（平台发件 SMTP）
-        <el-tag v-if="smtp.configured" type="success" size="small" style="margin-left: 8px">已配置</el-tag>
-        <el-tag v-else type="info" size="small" style="margin-left: 8px">未配置（离线模式）</el-tag>
-      </template>
-      <p class="tip" style="margin: 0 0 12px">
-        全平台共用一个发件邮箱，用于给租户发邮箱验证码等平台邮件；租户无需自行配置。
-        例：QQ 邮箱 smtp.qq.com / 465 / 你的邮箱 / 授权码。密码加密存储；留空保存 host 可清除配置回退 .env。
-      </p>
-      <el-form label-width="120px" class="create-form">
-        <el-form-item label="SMTP 服务器">
-          <el-input v-model="smtp.host" placeholder="如 smtp.qq.com（清空则停用后台配置）" />
-        </el-form-item>
-        <el-form-item label="端口">
-          <el-input v-model.number="smtp.port" placeholder="465（SSL）或 587" />
-        </el-form-item>
-        <el-form-item label="发件邮箱账号">
-          <el-input v-model="smtp.user" placeholder="如 noreply@你的域名.com" />
-        </el-form-item>
-        <el-form-item label="密码/授权码">
-          <el-input v-model="smtp.pass" type="password" show-password :placeholder="smtp.configured ? '已保存，留空则不修改' : 'SMTP 密码或授权码'" />
-        </el-form-item>
-        <el-form-item label="发件人显示">
-          <el-input v-model="smtp.from" placeholder="选填，默认同发件邮箱账号" />
-        </el-form-item>
-        <el-button type="primary" :loading="savingSmtp" @click="saveSmtp">保存系统邮箱</el-button>
-        <el-button :loading="testingSmtp" @click="testSmtp">发测试邮件到我邮箱</el-button>
-      </el-form>
-    </el-card>
+      <el-tab-pane label="系统邮箱" name="smtp">
+        <el-card class="block" shadow="never">
+          <template #header>
+            系统邮箱（平台发件 SMTP）
+            <el-tag v-if="smtp.configured" type="success" size="small" style="margin-left: 8px">已配置</el-tag>
+            <el-tag v-else type="info" size="small" style="margin-left: 8px">未配置（离线模式）</el-tag>
+          </template>
+          <p class="tip" style="margin: 0 0 12px">
+            全平台共用一个发件邮箱，用于给租户发邮箱验证码等平台邮件；租户无需自行配置。
+            例：QQ 邮箱 smtp.qq.com / 465 / 你的邮箱 / 授权码。密码加密存储；留空保存 host 可清除配置回退 .env。
+          </p>
+          <el-form label-width="120px" class="create-form">
+            <el-form-item label="SMTP 服务器">
+              <el-input v-model="smtp.host" placeholder="如 smtp.qq.com（清空则停用后台配置）" />
+            </el-form-item>
+            <el-form-item label="端口">
+              <el-input v-model.number="smtp.port" placeholder="465（SSL）或 587" />
+            </el-form-item>
+            <el-form-item label="发件邮箱账号">
+              <el-input v-model="smtp.user" placeholder="如 noreply@你的域名.com" />
+            </el-form-item>
+            <el-form-item label="密码/授权码">
+              <el-input v-model="smtp.pass" type="password" show-password :placeholder="smtp.configured ? '已保存，留空则不修改' : 'SMTP 密码或授权码'" />
+            </el-form-item>
+            <el-form-item label="发件人显示">
+              <el-input v-model="smtp.from" placeholder="选填，默认同发件邮箱账号" />
+            </el-form-item>
+            <el-button type="primary" :loading="savingSmtp" @click="saveSmtp">保存系统邮箱</el-button>
+            <el-button :loading="testingSmtp" @click="testSmtp">发测试邮件到我邮箱</el-button>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
 
-    <el-card class="block">
-      <template #header>缓存维护</template>
-      <p class="tip">清空服务端应用缓存（Redis 缓存命名空间），不影响登录状态、限流、队列任务与业务数据。</p>
-      <el-button type="warning" :loading="clearing" @click="clearCache">一键清空缓存</el-button>
-    </el-card>
+      <el-tab-pane label="注册与安全" name="registration">
+        <el-card class="block" shadow="never">
+          <template #header>开放自助注册</template>
+          <el-form label-width="120px">
+            <el-form-item label="自助注册开关">
+              <el-switch v-model="settings.registrationEnabled" @change="saveRegistration" />
+              <span class="tip">
+                {{ settings.registrationEnabled
+                  ? '登录页显示「登录 / 注册租户」两个入口，任何人可自助开户。'
+                  : '登录页仅一个登录表单（超管与租户共用）+ 图形验证码；新租户只能由超管在「租户管理」里创建，防滥注册。' }}
+              </span>
+            </el-form-item>
+          </el-form>
+        </el-card>
+      </el-tab-pane>
+
+      <el-tab-pane label="缓存维护" name="cache">
+        <el-card class="block" shadow="never">
+          <template #header>缓存维护</template>
+          <p class="tip">清空服务端应用缓存（Redis 缓存命名空间），不影响登录状态、限流、队列任务与业务数据。</p>
+          <el-button type="warning" :loading="clearing" @click="clearCache">一键清空缓存</el-button>
+        </el-card>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
@@ -249,5 +400,4 @@ async function clearCache() {
 .block { width: 100%; }
 .tip { margin-left: 12px; color: #909399; font-size: 12px; }
 .create-form { max-width: 560px; }
-.tenant-table { margin-top: 16px; }
 </style>

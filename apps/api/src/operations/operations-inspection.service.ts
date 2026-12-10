@@ -9,7 +9,7 @@ import {
   PurchaseOrderStatus,
 } from '@prisma/client';
 import { FulfillmentStateService } from '../fulfillment/state-machine';
-import { MockSupplierConnector } from '../connectors/mock-supplier.connector';
+import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import { OutboxRecoveryService } from '../queues/outbox-recovery.service';
@@ -27,7 +27,7 @@ export class OperationsInspectionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly states: FulfillmentStateService,
-    private readonly mockConnector: MockSupplierConnector,
+    private readonly mockConnector: SupplierConnectorRouter,
     private readonly outboxRecovery: OutboxRecoveryService,
   ) {}
 

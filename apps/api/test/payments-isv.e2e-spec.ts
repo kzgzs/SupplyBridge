@@ -41,7 +41,8 @@ afterAll(async () => {
 
 describe('支付网关', () => {
   it('渠道清单：国内/海外 + Payoneer 不支持结账', async () => {
-    const ps = payments.providers();
+    const r = await payments.providers();
+    const ps = r.providers;
     expect(ps.length).toBe(5);
     expect(ps.find((p) => p.provider === 'WECHAT_PAY')?.region).toBe('CN');
     expect(ps.find((p) => p.provider === 'PAYONEER')?.chargeSupported).toBe(false);

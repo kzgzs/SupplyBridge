@@ -30,6 +30,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { IsvModule } from './isv/isv.module';
 import { OpenApiModule } from './openapi/openapi.module';
 import { PlatformModule } from './platform/platform.module';
+import { CustomChannelModule } from './channels/custom-channel.module';
 import { FailClosedThrottlerGuard } from './throttle/fail-closed-throttler.guard';
 import { RedisThrottlerStorage } from './throttle/redis-throttler.storage';
 import { THROTTLER_POLICIES } from './throttle/throttle.policies';
@@ -71,6 +72,7 @@ import { THROTTLER_POLICIES } from './throttle/throttle.policies';
     IsvModule,
     OpenApiModule,
     PlatformModule,
+    CustomChannelModule,
   ],
   providers: [
     {
