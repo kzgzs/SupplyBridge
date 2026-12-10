@@ -20,7 +20,10 @@ interface TenantRow {
   createdAt: string;
   memberCount: number;
   adminEmails: string[];
-  subscription: { planCode: string; planName: string; status: string; currentPeriodEnd: string } | null;
+  subscription: {
+    planCode: string; planName: string; status: string; currentPeriodEnd: string;
+    maxStores: number; maxMonthlyOrders: number; priceMonthly: number; currency: string;
+  } | null;
 }
 const tenants = ref<TenantRow[]>([]);
 const creating = ref(false);
@@ -231,6 +234,22 @@ async function removeTenant(row: TenantRow) {
   }
 }
 
+async function copyTenantId(id: string) {
+  try {
+    await navigator.clipboard.writeText(id);
+    ElMessage.success('租户ID已复制：' + id);
+  } catch {
+    // 非安全上下文兜底
+    const ta = document.createElement('textarea');
+    ta.value = id;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    ElMessage.success('租户ID已复制：' + id);
+  }
+}
+
 async function clearCache() {
   try {
     await ElMessageBox.confirm(
@@ -279,6 +298,12 @@ async function clearCache() {
         <el-card class="block" shadow="never" style="margin-top: 16px">
           <template #header>租户列表（可停用 / 备注 / 调整服务期限 / 删除）</template>
           <el-table :data="tenants" size="small">
+            <el-table-column label="租户ID" width="120">
+              <template #default="{ row }">
+                <span class="tid" :title="row.id">{{ row.id.slice(0, 8) }}…</span>
+                <el-button link type="primary" size="small" @click="copyTenantId(row.id)">复制</el-button>
+              </template>
+            </el-table-column>
             <el-table-column prop="name" label="租户" min-width="110" />
             <el-table-column label="状态" width="76">
               <template #default="{ row }">
@@ -290,13 +315,19 @@ async function clearCache() {
             <el-table-column label="管理员邮箱" min-width="150">
               <template #default="{ row }">{{ row.adminEmails.join('、') || '—' }}</template>
             </el-table-column>
-            <el-table-column label="套餐 / 到期" min-width="130">
+            <el-table-column label="服务明细" min-width="150">
               <template #default="{ row }">
                 <template v-if="row.subscription">
-                  {{ row.subscription.planName }}
-                  <span class="tip">至 {{ new Date(row.subscription.currentPeriodEnd).toLocaleDateString() }}</span>
+                  <div>{{ row.subscription.planName }}（{{ row.subscription.priceMonthly }} {{ row.subscription.currency }}/月）</div>
+                  <div class="tip" style="margin-left: 0">商城 {{ row.subscription.maxStores }} 个 ｜ 周期单量 {{ row.subscription.maxMonthlyOrders }}</div>
                 </template>
-                <span v-else class="tip">未开通（不限量）</span>
+                <span v-else class="tip" style="margin-left: 0">未开通（不限量）</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="到期时间" min-width="150">
+              <template #default="{ row }">
+                <span v-if="row.subscription">{{ new Date(row.subscription.currentPeriodEnd).toLocaleString() }}</span>
+                <span v-else class="tip" style="margin-left: 0">—</span>
               </template>
             </el-table-column>
             <el-table-column label="备注" min-width="90">
@@ -410,4 +441,5 @@ async function clearCache() {
 /* 操作按钮允许换行，表格整体不产生横向滚动，状态标签始终紧跟租户名 */
 .tenant-ops { display: flex; flex-wrap: wrap; gap: 4px; }
 .tenant-ops .el-button + .el-button { margin-left: 0; }
+.tid { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #606266; margin-right: 4px; }
 </style>
