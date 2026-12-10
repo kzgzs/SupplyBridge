@@ -2,7 +2,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { Public, Roles } from '../auth/decorators/auth.decorators';
 import { SiteService } from './site.service';
-import { CreateSitePageDto, UpdateSitePageDto } from './dto/site-page.dto';
+import { CreateSitePageDto, GuestbookMessageDto, ReorderSitePagesDto, UpdateSitePageDto } from './dto/site-page.dto';
 
 @Controller()
 export class SiteController {
@@ -22,10 +22,29 @@ export class SiteController {
     return this.site.publicPage(slug);
   }
 
+  /** 访客在线留言 */
+  @Public()
+  @Post('public/site/pages/:slug/messages')
+  createMessage(@Param('slug') slug: string, @Body() dto: GuestbookMessageDto) {
+    return this.site.createMessage(slug, dto);
+  }
+
   @Roles('PLATFORM_ADMIN')
   @Get('platform/site-pages')
   listPages() {
     return this.site.listPages();
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Get('platform/site-pages/:id/messages')
+  listMessages(@Param('id') id: string) {
+    return this.site.listMessages(id);
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Post('platform/site-pages/reorder')
+  reorder(@Body() dto: ReorderSitePagesDto) {
+    return this.site.reorder(dto.items);
   }
 
   @Roles('PLATFORM_ADMIN')

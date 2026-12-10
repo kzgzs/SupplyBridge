@@ -10,7 +10,8 @@ import { PasswordService } from '../src/auth/password.service';
 
 const prisma = new PrismaClient();
 const suffix = `${Date.now()}-${randomBytes(2).toString('hex')}`;
-const site = new SiteService(prisma as never);
+const mailer = { isLive: () => false, send: async () => undefined };
+const site = new SiteService(prisma as never, mailer as never);
 const platform = new PlatformService(prisma as never, { client: {} } as never, new PasswordService(), { sendMail: async () => undefined } as never);
 const ids: Record<string, string> = {};
 
@@ -26,7 +27,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.sitePage.deleteMany({ where: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`] } } });
+  await prisma.siteMessage.deleteMany({ where: { page: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`] } } } });
+  await prisma.sitePage.deleteMany({ where: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`] } } });
   await prisma.tenant.deleteMany({ where: { id: ids.tenantId } });
   await prisma.user.deleteMany({ where: { id: { in: [ids.userId, ids.actorId] } } });
   await prisma.$disconnect();
@@ -83,6 +85,37 @@ describe('CMS 页面生命周期', () => {
     await expect(site.publicPage(`cms-${suffix}`)).rejects.toBeInstanceOf(NotFoundException);
     await site.deletePage(ids.page2Id);
     await expect(site.publicPage(`cms2-${suffix}`)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('在线留言与父子菜单', () => {
+  it('留言页收留言入库；未配邮箱时 mailed=false 仍 received', async () => {
+    const gb = await site.createPage({ slug: `cms3-${suffix}`, title: '在线留言', kind: 'GUESTBOOK', guestbookEmail: 'owner@test.local', published: true });
+    ids.gbId = gb.id;
+    const r = await site.createMessage(`cms3-${suffix}`, { name: '访客', contact: 'wx123', content: '想合作' });
+    expect(r.received).toBe(true);
+    expect(r.mailed).toBe(false); // mock isLive=false
+    const rows = await site.listMessages(gb.id);
+    expect(rows.length).toBe(1);
+    expect(rows[0].contact).toBe('wx123');
+    await site.updatePage(ids.pageId, { published: true });
+    // 内容页（非留言页）不收留言
+    await expect(site.createMessage(`cms-${suffix}`, { name: 'x', contact: 'y', content: 'z' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('拖拽排序与挂子菜单：reorder 写 parentId/navOrder，公开导航带父子', async () => {
+    await site.reorder([
+      { id: ids.gbId, parentId: ids.pageId, navOrder: 0 },
+      { id: ids.pageId, parentId: null, navOrder: 0 },
+    ]);
+    const rows = await site.listPages();
+    const gb = rows.find((r) => r.id === ids.gbId)!;
+    expect(gb.parentId).toBe(ids.pageId);
+    const pub = await site.publicSite();
+    const navGb = pub.pages.find((p) => p.slug === `cms3-${suffix}`)!;
+    expect(navGb.parentId).toBe(ids.pageId);
+    // 防环：父挂到自己子下拒绝
+    await expect(site.reorder([{ id: ids.pageId, parentId: ids.gbId, navOrder: 0 }])).rejects.toBeInstanceOf(BadRequestException);
+    await site.reorder([{ id: ids.gbId, parentId: null, navOrder: 9 }]);
   });
 });
 

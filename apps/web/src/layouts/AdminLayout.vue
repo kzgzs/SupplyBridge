@@ -4,6 +4,7 @@ import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
+import { APP_VERSION } from '../version';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -26,9 +27,9 @@ async function logout() {
 
 <template>
   <el-container class="layout">
-    <el-aside width="232px" class="aside">
+    <el-aside width="176px" class="aside">
       <div class="logo">SupplyBridge</div>
-      <el-menu :default-active="activeMenu" router>
+      <el-menu :default-active="activeMenu" router class="menu">
         <el-menu-item index="/dashboard">仪表盘</el-menu-item>
         <el-menu-item index="/orders">销售订单</el-menu-item>
         <el-menu-item index="/purchase-orders">采购单</el-menu-item>
@@ -50,6 +51,7 @@ async function logout() {
         <el-menu-item index="/profile">个人资料</el-menu-item>
         <el-menu-item index="/help">使用教程</el-menu-item>
       </el-menu>
+      <div class="ver" title="后续对接数字刻栈 LicenseOS 授权更新">v{{ APP_VERSION }}</div>
     </el-aside>
     <el-container>
       <el-header class="header">
@@ -62,6 +64,7 @@ async function logout() {
           />
         </el-select>
         <div class="header-right">
+          <a class="home-btn" href="/" target="_blank" rel="noopener">回到首页</a>
           <ThemeSwitcher />
           <el-dropdown @command="logout">
             <span class="user">{{ auth.user?.name || auth.user?.email }}</span>
@@ -76,14 +79,21 @@ async function logout() {
 
 <style scoped>
 .layout { min-height: 100vh; }
-.aside { background: var(--sb-sidebar-bg); }
-.logo { height: 56px; display: grid; place-items: center; color: var(--sb-sidebar-logo); font-weight: 700; letter-spacing: .5px; font-family: var(--sb-font-display); }
+.aside { background: var(--sb-sidebar-bg); display: flex; flex-direction: column; }
+.logo { height: 48px; display: grid; place-items: center; color: var(--sb-sidebar-logo); font-weight: 700; letter-spacing: .5px; font-family: var(--sb-font-display); font-size: 15px; }
+.menu { flex: 1; overflow-y: auto; }
+.ver { padding: 8px 0; text-align: center; font-size: 11px; color: var(--sb-sidebar-ink); opacity: .65; font-family: var(--sb-font-mono); }
 .header { display: flex; align-items: center; justify-content: space-between; background: var(--sb-surface); border-bottom: 1px solid var(--sb-hairline); }
 .header-right { display: flex; align-items: center; gap: 12px; }
+.home-btn {
+  font-size: 13px; color: var(--sb-body); text-decoration: none; padding: 5px 12px;
+  border: 1px solid var(--sb-hairline); border-radius: var(--sb-radius-btn); background: var(--sb-surface);
+}
+.home-btn:hover { color: var(--sb-accent); border-color: var(--sb-accent); }
 .user { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; color: var(--sb-ink); }
-/* 菜单配色走主题变量，换肤时侧栏同步变色 */
+/* 菜单配色走主题变量，换肤时侧栏同步变色；紧凑行高 */
 .aside :deep(.el-menu) { background: transparent; border-right: none; }
-.aside :deep(.el-menu-item) { color: var(--sb-sidebar-ink); background: transparent; }
+.aside :deep(.el-menu-item) { color: var(--sb-sidebar-ink); background: transparent; height: 42px; line-height: 42px; font-size: 13px; }
 /* 当前页菜单常亮：鼠标移开后仍能看到自己在哪一页 */
 .aside :deep(.el-menu-item.is-active) {
   background: var(--sb-sidebar-active) !important;

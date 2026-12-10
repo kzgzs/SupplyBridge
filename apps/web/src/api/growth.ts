@@ -6,6 +6,8 @@ export const growthApi = {
   // 计费
   plans: () => http.get('/billing/plans').then((r) => r.data),
   createPlan: (dto: unknown) => http.post('/billing/plans', dto).then((r) => r.data),
+  updatePlan: (code: string, dto: unknown) => http.patch(`/billing/plans/${code}`, dto).then((r) => r.data),
+  deletePlan: (code: string) => http.delete(`/billing/plans/${code}`).then((r) => r.data),
   subscription: () => http.get('/billing/subscription').then((r) => r.data),
   assignPlan: (dto: unknown) => http.post('/billing/subscription/assign', dto).then((r) => r.data),
   renew: (periodDays = 30) => http.post('/billing/subscription/renew', { periodDays }).then((r) => r.data),

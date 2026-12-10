@@ -1,7 +1,7 @@
 <!-- SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top -->
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import HelpTip from '../../components/HelpTip.vue';
@@ -53,6 +53,43 @@ async function doAssign() {
   try {
     await growthApi.assignPlan(assign.value); ElMessage.success('已指派套餐'); await load();
   } catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)); }
+}
+
+// 超管专属：套餐增删改
+const planDialog = reactive({
+  visible: false, editing: false, saving: false,
+  code: '', name: '', maxStores: 1, maxMonthlyOrders: 100, priceMonthly: 0, currency: 'CNY', features: '', isActive: true,
+});
+function openPlanCreate() {
+  Object.assign(planDialog, { visible: true, editing: false, code: '', name: '', maxStores: 1, maxMonthlyOrders: 100, priceMonthly: 0, currency: 'CNY', features: '', isActive: true });
+}
+function openPlanEdit(p: Record<string, unknown>) {
+  Object.assign(planDialog, {
+    visible: true, editing: true, code: p.code, name: p.name, maxStores: p.maxStores, maxMonthlyOrders: p.maxMonthlyOrders,
+    priceMonthly: Number(p.priceMonthly), currency: p.currency, features: ((p.features as string[]) ?? []).join(','), isActive: p.isActive !== false,
+  });
+}
+async function savePlan() {
+  if (!planDialog.code.trim() || !planDialog.name.trim()) { ElMessage.warning('套餐代码与名称必填'); return; }
+  planDialog.saving = true;
+  try {
+    const dto = {
+      code: planDialog.code.trim(), name: planDialog.name.trim(), maxStores: Number(planDialog.maxStores), maxMonthlyOrders: Number(planDialog.maxMonthlyOrders),
+      priceMonthly: Number(planDialog.priceMonthly), currency: planDialog.currency, isActive: planDialog.isActive,
+      features: planDialog.features.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+    };
+    if (planDialog.editing) await growthApi.updatePlan(planDialog.code, dto);
+    else await growthApi.createPlan(dto);
+    ElMessage.success('套餐已保存'); planDialog.visible = false; await load();
+  } catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)); }
+  finally { planDialog.saving = false; }
+}
+async function removePlan(p: Record<string, unknown>) {
+  try {
+    await ElMessageBox.confirm(`删除套餐「${p.name}」？有租户在用时系统会拒绝删除。`, '删除套餐', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' });
+  } catch { return; }
+  try { await growthApi.deletePlan(String(p.code)); ElMessage.success('套餐已删除'); await load(); }
+  catch (e) { ElMessage.error(e instanceof Error ? e.message : String(e)); }
 }
 
 async function purchase() {
@@ -139,14 +176,47 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
     </el-card>
 
     <el-card header="套餐列表" class="mt">
+      <template #header>
+        套餐列表
+        <el-button v-if="isPlatform()" type="primary" size="small" style="margin-left: 12px" @click="openPlanCreate">添加套餐</el-button>
+        <span v-if="isPlatform()" class="hint" style="margin-left: 8px">仅超管可添加 / 编辑 / 删除</span>
+      </template>
       <el-table :data="plans" size="small">
         <el-table-column prop="code" label="代码" width="100" />
         <el-table-column prop="name" label="名称" />
         <el-table-column prop="maxStores" label="商城上限" width="90" />
         <el-table-column prop="maxMonthlyOrders" label="周期单量" width="90" />
         <el-table-column prop="priceMonthly" label="月费" width="90" />
+        <el-table-column label="启用" width="70">
+          <template #default="{ row }">{{ row.isActive === false ? '停用' : '启用' }}</template>
+        </el-table-column>
+        <el-table-column v-if="isPlatform()" label="操作" width="130">
+          <template #default="{ row }">
+            <el-button size="small" @click="openPlanEdit(row)">编辑</el-button>
+            <el-button size="small" type="danger" @click="removePlan(row)">删除</el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </el-card>
+
+    <el-dialog v-model="planDialog.visible" :title="planDialog.editing ? '编辑套餐' : '添加套餐'" width="560px">
+      <el-form label-width="100px">
+        <el-form-item label="代码" required>
+          <el-input v-model="planDialog.code" :disabled="planDialog.editing" placeholder="如 PRO（英文大写，创建后不可改）" />
+        </el-form-item>
+        <el-form-item label="名称" required><el-input v-model="planDialog.name" placeholder="如 专业版" /></el-form-item>
+        <el-form-item label="商城上限"><el-input-number v-model="planDialog.maxStores" :min="1" /></el-form-item>
+        <el-form-item label="周期单量"><el-input-number v-model="planDialog.maxMonthlyOrders" :min="1" /></el-form-item>
+        <el-form-item label="月费"><el-input-number v-model="planDialog.priceMonthly" :min="0" :precision="2" /></el-form-item>
+        <el-form-item label="币种"><el-input v-model="planDialog.currency" style="width: 100px" /></el-form-item>
+        <el-form-item label="卖点"><el-input v-model="planDialog.features" placeholder="逗号分隔，如：利润报表,优先客服" /></el-form-item>
+        <el-form-item label="启用"><el-switch v-model="planDialog.isActive" /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="planDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="planDialog.saving" @click="savePlan">保存</el-button>
+      </template>
+    </el-dialog>
 
     <el-card v-if="isPlatform()" header="超管：为租户指派套餐" class="mt">
       <el-form inline>

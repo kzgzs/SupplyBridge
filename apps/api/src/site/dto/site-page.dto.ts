@@ -1,5 +1,6 @@
 // SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
-import { IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateSitePageDto {
   @IsString()
@@ -30,6 +31,18 @@ export class CreateSitePageDto {
   @IsString()
   @MaxLength(200000)
   contentHtml?: string;
+
+  @IsOptional()
+  @IsIn(['CONTENT', 'GUESTBOOK'])
+  kind?: string;
+
+  @IsOptional()
+  @IsEmail()
+  guestbookEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  parentId?: string | null;
 }
 
 export class UpdateSitePageDto {
@@ -58,4 +71,54 @@ export class UpdateSitePageDto {
   @IsString()
   @MaxLength(200000)
   contentHtml?: string;
+
+  @IsOptional()
+  @IsIn(['CONTENT', 'GUESTBOOK'])
+  kind?: string;
+
+  @IsOptional()
+  @IsEmail()
+  guestbookEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  parentId?: string | null;
+}
+
+export class GuestbookMessageDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(40)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  contact?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  content!: string;
+}
+
+export class ReorderItemDto {
+  @IsString()
+  id!: string;
+
+  @IsOptional()
+  @IsString()
+  parentId?: string | null;
+
+  @IsInt()
+  @Min(0)
+  @Max(999)
+  navOrder!: number;
+}
+
+export class ReorderSitePagesDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ReorderItemDto)
+  items!: ReorderItemDto[];
 }
