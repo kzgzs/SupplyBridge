@@ -1,0 +1,222 @@
+/* SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+ * 多风格主题令牌：取自 VoltAgent/awesome-design-md 的真实 DESIGN.md 分析
+ * （Vercel / Claude / VoltAgent），另保留经典蓝作为默认兼容风格。
+ * 所有前后端表面统一走 CSS 变量；Element Plus 通过覆盖其变量同步换肤。 */
+
+:root,
+:root[data-theme='classic'] {
+  --sb-canvas: #f5f7fa;
+  --sb-surface: #ffffff;
+  --sb-surface-soft: #f5f7fa;
+  --sb-ink: #1f2937;
+  --sb-body: #4b5563;
+  --sb-muted: #909399;
+  --sb-hairline: #e5e7eb;
+  --sb-accent: #2563eb;
+  --sb-accent-deep: #1e4fbc;
+  --sb-on-accent: #ffffff;
+  --sb-radius: 8px;
+  --sb-radius-btn: 6px;
+  --sb-cta-radius: 6px;
+  --sb-font-display: Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-body: Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sb-head-tracking: -0.5px;
+  --sb-sidebar-bg: #102a5c;
+  --sb-sidebar-ink: #d7e3ff;
+  --sb-sidebar-logo: #ffffff;
+  --sb-sidebar-active: #2563eb;
+  --sb-sidebar-active-ink: #ffffff;
+  --sb-sidebar-hover: #1e3a8a;
+  --sb-hero-bg: linear-gradient(135deg, #102a5c 0%, #2563eb 60%, #7dd3fc 100%);
+  --sb-hero-ink: #ffffff;
+  --sb-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #6692f1;
+  --el-color-primary-light-5: #92b1f5;
+  --el-color-primary-light-7: #bdd0f9;
+  --el-color-primary-light-8: #d3e0fb;
+  --el-color-primary-light-9: #e9f0fd;
+  --el-color-primary-dark-2: #1e4fbc;
+}
+
+/* Vercel：近白画布 + 墨黑主色 + 发丝线 + 网格渐变 hero（DESIGN.md: vercel） */
+:root[data-theme='vercel'] {
+  --sb-canvas: #fafafa;
+  --sb-surface: #ffffff;
+  --sb-surface-soft: #f5f5f5;
+  --sb-ink: #171717;
+  --sb-body: #4d4d4d;
+  --sb-muted: #888888;
+  --sb-hairline: #ebebeb;
+  --sb-accent: #171717;
+  --sb-accent-deep: #000000;
+  --sb-on-accent: #ffffff;
+  --sb-radius: 12px;
+  --sb-radius-btn: 6px;
+  --sb-cta-radius: 100px;
+  --sb-font-display: Geist, Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-body: Geist, Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --sb-head-tracking: -1.2px;
+  --sb-sidebar-bg: #fafafa;
+  --sb-sidebar-ink: #4d4d4d;
+  --sb-sidebar-logo: #171717;
+  --sb-sidebar-active: #171717;
+  --sb-sidebar-active-ink: #ffffff;
+  --sb-sidebar-hover: #f5f5f5;
+  --sb-hero-bg:
+    radial-gradient(42% 55% at 18% 20%, rgba(0, 124, 240, 0.16) 0%, transparent 70%),
+    radial-gradient(40% 50% at 82% 12%, rgba(255, 0, 128, 0.12) 0%, transparent 70%),
+    radial-gradient(45% 55% at 70% 85%, rgba(249, 203, 40, 0.14) 0%, transparent 70%),
+    radial-gradient(35% 45% at 30% 80%, rgba(80, 227, 194, 0.14) 0%, transparent 70%),
+    #ffffff;
+  --sb-hero-ink: #171717;
+  --sb-shadow: 0 1px 1px rgba(0, 0, 0, 0.02), 0 2px 2px rgba(0, 0, 0, 0.04);
+  --el-color-primary: #171717;
+  --el-color-primary-light-3: #5c5c5c;
+  --el-color-primary-light-5: #8b8b8b;
+  --el-color-primary-light-7: #bababa;
+  --el-color-primary-light-8: #d1d1d1;
+  --el-color-primary-light-9: #e8e8e8;
+  --el-color-primary-dark-2: #121212;
+}
+
+/* Claude：暖奶油纸面 + 珊瑚主色 + 衬线大标题 + 深色产品面（DESIGN.md: claude） */
+:root[data-theme='claude'] {
+  --sb-canvas: #faf9f5;
+  --sb-surface: #f5f0e8;
+  --sb-surface-soft: #efe9de;
+  --sb-ink: #141413;
+  --sb-body: #3d3d3a;
+  --sb-muted: #6c6a64;
+  --sb-hairline: #e6dfd8;
+  --sb-accent: #cc785c;
+  --sb-accent-deep: #a9583e;
+  --sb-on-accent: #ffffff;
+  --sb-radius: 12px;
+  --sb-radius-btn: 8px;
+  --sb-cta-radius: 8px;
+  --sb-font-display: 'Tiempos Headline', Copernicus, Garamond, 'Times New Roman', 'Songti SC', serif;
+  --sb-font-body: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sb-head-tracking: -1px;
+  --sb-sidebar-bg: #181715;
+  --sb-sidebar-ink: #a09d96;
+  --sb-sidebar-logo: #faf9f5;
+  --sb-sidebar-active: #cc785c;
+  --sb-sidebar-active-ink: #ffffff;
+  --sb-sidebar-hover: #252320;
+  --sb-hero-bg: linear-gradient(180deg, #faf9f5 0%, #f5f0e8 100%);
+  --sb-hero-ink: #141413;
+  --sb-shadow: 0 1px 2px rgba(20, 20, 19, 0.05);
+  --el-color-primary: #cc785c;
+  --el-color-primary-light-3: #dba08d;
+  --el-color-primary-light-5: #e6bcae;
+  --el-color-primary-light-7: #f0d8cf;
+  --el-color-primary-light-8: #f5e4dd;
+  --el-color-primary-light-9: #faf1ec;
+  --el-color-primary-dark-2: #a3604a;
+}
+
+/* VoltAgent：近黑画布 + 电光绿单一主色 + 发丝边框卡片（DESIGN.md: voltagent，暗色） */
+:root[data-theme='voltagent'] {
+  --sb-canvas: #101010;
+  --sb-surface: #1a1a1a;
+  --sb-surface-soft: #161616;
+  --sb-ink: #f2f2f2;
+  --sb-body: #bdbdbd;
+  --sb-muted: #8b949e;
+  --sb-hairline: #3d3a39;
+  --sb-accent: #00d992;
+  --sb-accent-deep: #10b981;
+  --sb-on-accent: #101010;
+  --sb-radius: 8px;
+  --sb-radius-btn: 6px;
+  --sb-cta-radius: 6px;
+  --sb-font-display: Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-body: Inter, system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-font-mono: SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --sb-head-tracking: -0.65px;
+  --sb-sidebar-bg: #101010;
+  --sb-sidebar-ink: #bdbdbd;
+  --sb-sidebar-logo: #f2f2f2;
+  --sb-sidebar-active: #00d992;
+  --sb-sidebar-active-ink: #101010;
+  --sb-sidebar-hover: #1a1a1a;
+  --sb-hero-bg: #101010;
+  --sb-hero-ink: #ffffff;
+  --sb-shadow: none;
+  --el-color-primary: #00d992;
+  --el-color-primary-light-3: #4de4b3;
+  --el-color-primary-light-5: #80ecc8;
+  --el-color-primary-light-7: #b3f4de;
+  --el-color-primary-light-8: #ccf8e9;
+  --el-color-primary-light-9: #e6fbf4;
+  --el-color-primary-dark-2: #00ae75;
+  --el-bg-color: #101010;
+  --el-bg-color-overlay: #1a1a1a;
+  --el-bg-color-page: #101010;
+  --el-text-color-primary: #f2f2f2;
+  --el-text-color-regular: #bdbdbd;
+  --el-text-color-secondary: #8b949e;
+  --el-text-color-placeholder: #6b7280;
+  --el-border-color: #3d3a39;
+  --el-border-color-light: #3d3a39;
+  --el-border-color-lighter: #2a2827;
+  --el-border-color-extra-light: #242221;
+  --el-fill-color: #1a1a1a;
+  --el-fill-color-light: #1a1a1a;
+  --el-fill-color-lighter: #161616;
+  --el-fill-color-blank: #101010;
+  --el-mask-color: rgba(16, 16, 16, 0.8);
+}
+
+/* 全局表面统一换肤 */
+html,
+body {
+  background: var(--sb-canvas);
+  color: var(--sb-body);
+  font-family: var(--sb-font-body);
+}
+h1, h2, h3, .sb-display {
+  font-family: var(--sb-font-display);
+  color: var(--sb-ink);
+  letter-spacing: var(--sb-head-tracking);
+}
+.el-card {
+  --el-card-bg-color: var(--sb-surface);
+  background: var(--sb-surface);
+  border-color: var(--sb-hairline);
+  border-radius: var(--sb-radius);
+}
+.el-table {
+  --el-table-bg-color: var(--sb-surface);
+  --el-table-tr-bg-color: var(--sb-surface);
+  --el-table-header-bg-color: var(--sb-surface-soft);
+  --el-table-border-color: var(--sb-hairline);
+  --el-table-text-color: var(--sb-body);
+  --el-table-header-text-color: var(--sb-ink);
+}
+.el-button--primary {
+  --el-button-bg-color: var(--sb-accent);
+  --el-button-border-color: var(--sb-accent);
+  --el-button-text-color: var(--sb-on-accent);
+  --el-button-hover-bg-color: var(--sb-accent-deep);
+  --el-button-hover-border-color: var(--sb-accent-deep);
+  --el-button-hover-text-color: var(--sb-on-accent);
+  border-radius: var(--sb-radius-btn);
+}
+.el-input__wrapper,
+.el-textarea__inner {
+  background: var(--sb-surface);
+  box-shadow: 0 0 0 1px var(--sb-hairline) inset;
+}
+.el-tabs--border-card {
+  background: var(--sb-surface);
+  border-color: var(--sb-hairline);
+}
+.el-tabs__header {
+  background: var(--sb-surface-soft);
+  border-bottom-color: var(--sb-hairline);
+}

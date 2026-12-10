@@ -115,6 +115,7 @@ export class PlatformService {
     });
     return tenants.map((t) => ({
       id: t.id,
+      tenantNo: t.tenantNo,
       name: t.name,
       status: t.status,
       adminNote: t.adminNote ?? '',
