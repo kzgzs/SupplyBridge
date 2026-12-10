@@ -40,7 +40,14 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore();
   if (to.meta.public) return true;
   if (!auth.isLoggedIn) return { name: 'login', query: { redirect: to.fullPath } };
-  if (!auth.user) await auth.fetchMe();
+  if (!auth.user) {
+    try {
+      await auth.fetchMe();
+    } catch {
+      // 令牌过期且刷新失败等：回登录页，绝不让守卫异常导致白屏
+      return { name: 'login', query: { redirect: to.fullPath } };
+    }
+  }
   if (to.meta.role && auth.activeMembership?.role !== to.meta.role) return { name: 'dashboard' };
   return true;
 });
