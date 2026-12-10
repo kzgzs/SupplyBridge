@@ -399,6 +399,11 @@ async function clearCache() {
 
 <style scoped>
 .platform-page { display: grid; gap: 16px; }
+/* 关键：grid 子项默认 min-width:auto 会被表格内容撑开，
+   与 el-table 的宽度测量形成反馈循环导致横向无限变宽；置 0 断开循环 */
+.platform-page > * { min-width: 0; }
+.platform-page :deep(.el-tabs__content) { min-width: 0; overflow: hidden; }
+.platform-page :deep(.el-card) { min-width: 0; }
 .block { width: 100%; }
 .tip { margin-left: 12px; color: #909399; font-size: 12px; }
 .create-form { max-width: 560px; }
