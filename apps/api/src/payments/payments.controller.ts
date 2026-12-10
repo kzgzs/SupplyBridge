@@ -1,9 +1,9 @@
 // SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
-import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Req } from '@nestjs/common';
 import { Public, Roles } from '../auth/decorators/auth.decorators';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AccessTokenPayload } from '../auth/auth.types';
-import { PaymentsService, type CreateChargeDto } from './payments.service';
+import { PaymentsService, type CreateChargeDto, type PurchasePlanDto } from './payments.service';
 
 @Controller('payments')
 export class PaymentsController {
@@ -18,6 +18,20 @@ export class PaymentsController {
   @Post('charge')
   charge(@CurrentUser() user: AccessTokenPayload, @Body() dto: CreateChargeDto) {
     return this.payments.createCharge(user.tenantId, dto);
+  }
+
+  /** 租户自助购买/续费套餐（回调成功自动开通）。 */
+  @Roles('MERCHANT_ADMIN')
+  @Post('purchase')
+  purchase(@CurrentUser() user: AccessTokenPayload, @Body() dto: PurchasePlanDto) {
+    return this.payments.purchasePlan(user.tenantId, dto);
+  }
+
+  /** 沙箱演示：模拟渠道回调成功。 */
+  @Roles('MERCHANT_ADMIN')
+  @Post('sandbox-confirm')
+  sandboxConfirm(@CurrentUser() user: AccessTokenPayload, @Body() dto: { outTradeNo: string }) {
+    return this.payments.sandboxConfirm(user.tenantId, dto.outTradeNo);
   }
 
   @Public()
@@ -38,5 +52,24 @@ export class PaymentsController {
   @Get('transactions')
   list(@CurrentUser() user: AccessTokenPayload) {
     return this.payments.list(user.tenantId);
+  }
+
+  // ── 平台超管：支付网关配置 ─────────────────────────────
+  @Roles('PLATFORM_ADMIN')
+  @Get('admin/config')
+  adminConfig() {
+    return this.payments.adminConfig();
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Put('admin/config/:provider')
+  setAdminConfig(@Param('provider') provider: string, @Body() dto: { enabled?: boolean; config?: Record<string, string> }) {
+    return this.payments.setAdminConfig(provider, dto);
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Post('admin/sandbox')
+  setSandbox(@Body() dto: { enabled: boolean | null }) {
+    return this.payments.setSandbox(dto.enabled);
   }
 }

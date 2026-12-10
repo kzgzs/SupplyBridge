@@ -1,5 +1,5 @@
 // SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
-import { IsBoolean, IsEmail, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class UpdatePlatformSettingsDto {
   @IsOptional()
@@ -67,4 +67,30 @@ export class CreateTenantDto {
   @IsString()
   @MaxLength(80)
   adminName?: string;
+}
+
+export class UpdateTenantStatusDto {
+  @IsString()
+  @IsIn(['ACTIVE', 'SUSPENDED'])
+  status!: 'ACTIVE' | 'SUSPENDED';
+}
+
+export class UpdateTenantNoteDto {
+  @IsString()
+  @MaxLength(500)
+  note!: string;
+}
+
+export class AdjustServicePeriodDto {
+  /** 正数=增加天数，负数=减少天数 */
+  @IsInt()
+  @Min(-3650)
+  @Max(3650)
+  days!: number;
+
+  /** 无订阅时按此套餐开一个周期（默认 FREE） */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  planCode?: string;
 }

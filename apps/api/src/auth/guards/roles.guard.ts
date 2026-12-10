@@ -16,6 +16,8 @@ export class RolesGuard implements CanActivate {
     ]);
     if (!roles?.length) return true;
     const user = context.switchToHttp().getRequest().user as AccessTokenPayload;
+    // 平台超管在自己租户内同时具备租户全部功能（继承商户侧权限）
+    if (user.role === 'PLATFORM_ADMIN' && roles.some((r) => r !== 'PLATFORM_ADMIN')) return true;
     if (!roles.includes(user.role)) {
       throw new ForbiddenException('当前角色无权执行该操作');
     }

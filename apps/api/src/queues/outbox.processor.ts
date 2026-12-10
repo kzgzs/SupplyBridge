@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { AlibabaPurchaseMode, Prisma, PurchaseOrderStatus, type OutboxTask } from '@prisma/client';
 import { createHmac, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { MockSupplierConnector } from '../connectors/mock-supplier.connector';
+import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import { SupplierTimeoutError } from '../connectors/supplier-connector.types';
 import { MockCatalogConnector } from '../connectors/mock-catalog.connector';
 import { ConnectorError, type CreateSupplierOrderInput, type FenxiaoRelationship, type FenxiaoQualificationState, type RemotePurchaseMode } from '../connectors/connector-sdk';
@@ -31,7 +31,7 @@ export class LeaseLostError extends Error {
 export class OutboxProcessor {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly suppliers: MockSupplierConnector,
+    private readonly suppliers: SupplierConnectorRouter,
     private readonly catalog: MockCatalogConnector,
     private readonly states: FulfillmentStateService,
     private readonly inventoryReservations: InventoryReservationService,

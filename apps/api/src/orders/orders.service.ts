@@ -10,7 +10,7 @@ import {
   type Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MockSupplierConnector } from '../connectors/mock-supplier.connector';
+import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import { FulfillmentStateService } from '../fulfillment/state-machine';
 import { InventoryReservationService } from '../inventory/inventory-reservation.service';
 import type { AccessTokenPayload } from '../auth/auth.types';
@@ -44,7 +44,7 @@ interface PurchaseCancellationResult {
 export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly supplierConnector: MockSupplierConnector,
+    private readonly supplierConnector: SupplierConnectorRouter,
     private readonly states: FulfillmentStateService,
     private readonly inventoryReservations: InventoryReservationService,
   ) {}

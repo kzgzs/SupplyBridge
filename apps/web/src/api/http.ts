@@ -48,6 +48,11 @@ async function clearSessionAndGoLogin(): Promise<void> {
 }
 
 http.interceptors.response.use(undefined, async (error: AxiosError) => {
+  // 把后端返回的中文提示透传给用户，不再显示 "Request failed with status code 400"
+  const data = error.response?.data as { message?: string | string[]; error?: string } | undefined;
+  if (data?.message) {
+    error.message = Array.isArray(data.message) ? data.message.join('；') : String(data.message);
+  }
   const config = error.config as RetriableConfig | undefined;
   const url = config?.url ?? '';
   const isAuthEndpoint = /\/auth\/(login|register|refresh|captcha)/.test(url);

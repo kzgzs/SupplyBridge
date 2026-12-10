@@ -5,6 +5,7 @@ import { OutboxQueue } from './outbox.queue';
 import { OutboxRelayService } from './outbox-relay.service';
 import { OutboxRecoveryService } from './outbox-recovery.service';
 import { MockSupplierConnector } from '../connectors/mock-supplier.connector';
+import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import { MockCatalogConnector } from '../connectors/mock-catalog.connector';
 import { MockAlibaba1688ProcurementClient } from '../integrations/mock-alibaba-procurement.client';
 import { AlibabaProcurementService } from '../integrations/alibaba-procurement.service';
@@ -17,6 +18,7 @@ import { IntegrationsModule } from '../integrations/integrations.module';
   imports: [FulfillmentModule, InventoryModule, AlibabaBridgeModule, IntegrationsModule],
   providers: [
     MockSupplierConnector,
+    SupplierConnectorRouter,
     MockCatalogConnector,
     MockAlibaba1688ProcurementClient,
     AlibabaProcurementService,
@@ -25,6 +27,6 @@ import { IntegrationsModule } from '../integrations/integrations.module';
     OutboxRelayService,
     OutboxRecoveryService,
   ],
-  exports: [MockSupplierConnector, OutboxRelayService, OutboxRecoveryService, AlibabaProcurementService],
+  exports: [MockSupplierConnector, SupplierConnectorRouter, OutboxRelayService, OutboxRecoveryService, AlibabaProcurementService],
 })
 export class QueuesModule {}

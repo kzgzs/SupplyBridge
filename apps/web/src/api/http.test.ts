@@ -115,3 +115,34 @@ describe('http 401 自动刷新（白屏回归）', () => {
     expect(refreshCount).toBe(1);
   });
 });
+
+describe('后端错误提示透传（创建租户400回归）', () => {
+  beforeEach(() => {
+    h.store.clear();
+    h.assign.mockClear();
+    setActivePinia(createPinia());
+    delete http.defaults.headers.common.Authorization;
+  });
+
+  it('400 中文提示替换 axios 原始报错', async () => {
+    installAdapter(() => ({ status: 400, data: { message: '该邮箱已存在用户，不能重复开户' } }));
+    await expect(http.post('/platform/tenants', {})).rejects.toMatchObject({
+      message: '该邮箱已存在用户，不能重复开户',
+    });
+    expect(h.assign).not.toHaveBeenCalled();
+  });
+
+  it('校验错误数组用分号拼接', async () => {
+    installAdapter(() => ({ status: 400, data: { message: ['租户名称至少 2 个字', '密码至少 10 位'] } }));
+    await expect(http.post('/platform/tenants', {})).rejects.toMatchObject({
+      message: '租户名称至少 2 个字；密码至少 10 位',
+    });
+  });
+
+  it('无 message 时保留原始报错，不影响 401 刷新逻辑', async () => {
+    installAdapter(() => ({ status: 500, data: {} }));
+    await expect(http.get('/reports/summary')).rejects.toMatchObject({
+      message: 'Request failed with status code 500',
+    });
+  });
+});
