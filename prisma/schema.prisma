@@ -1419,17 +1419,42 @@ model PlatformIsvConfig {
 // 单例行：注册默认关闭，租户由平台管理员在后台创建，防滥注册。
 // 官网 CMS 页面：超管后台自定义导航菜单 + 富文本内容 + 发布开关
 model SitePage {
-  id          String   @id @default(uuid()) @db.Uuid
-  slug        String   @unique
-  title       String
-  navLabel    String   @map("nav_label")
-  navOrder    Int      @default(0) @map("nav_order")
-  published   Boolean  @default(false)
-  contentHtml String   @default("") @map("content_html")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(uuid()) @db.Uuid
+  slug           String   @unique
+  title          String
+  navLabel       String   @map("nav_label")
+  navOrder       Int      @default(0) @map("nav_order")
+  published      Boolean  @default(false)
+  contentHtml    String   @default("") @map("content_html")
+  // CONTENT=富文本页；GUESTBOOK=在线留言页（表单+邮件通知）
+  kind           String   @default("CONTENT")
+  // 留言接收邮箱；null=自动用系统邮箱
+  guestbookEmail String?  @map("guestbook_email")
+  parentId       String?  @map("parent_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
+  parent   SitePage?     @relation("SitePageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children SitePage[]    @relation("SitePageTree")
+  messages SiteMessage[]
+
+  @@index([parentId])
   @@map("site_pages")
+}
+
+model SiteMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  pageId    String   @map("page_id") @db.Uuid
+  name      String
+  contact   String
+  content   String
+  mailed    Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  page SitePage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@map("site_messages")
 }
 
 model PlatformSetting {

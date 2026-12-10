@@ -97,6 +97,16 @@ export class BillingService {
     });
   }
 
+  /** 超管删除套餐；有租户在用则拒绝（改为停用） */
+  async deletePlan(code: string) {
+    const plan = await this.prisma.subscriptionPlan.findUnique({ where: { code } });
+    if (!plan) throw new NotFoundException('套餐不存在');
+    const used = await this.prisma.tenantSubscription.count({ where: { planId: plan.id } });
+    if (used > 0) throw new BadRequestException(`该套餐还有 ${used} 个租户在用，不能删除；可编辑里把「启用」关掉代替删除`);
+    await this.prisma.subscriptionPlan.delete({ where: { code } });
+    return { deleted: true };
+  }
+
   async getSubscription(tenantId: string) {
     return this.prisma.tenantSubscription.findUnique({
       where: { tenantId },

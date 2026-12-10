@@ -1,6 +1,6 @@
 <!-- SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top -->
 <script setup lang="ts">
-import { onMounted, provide, ref } from 'vue';
+import { computed, onMounted, provide, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
@@ -10,7 +10,7 @@ interface PublicSite {
   siteTitle: string;
   siteDescription: string;
   registrationEnabled: boolean;
-  pages: { slug: string; title: string; navLabel: string; navOrder: number }[];
+  pages: { id: string; slug: string; title: string; navLabel: string; navOrder: number; kind: string; parentId: string | null }[];
   plans: {
     code: string; name: string; priceMonthly: number; currency: string;
     maxStores: number; maxMonthlyOrders: number; features: string[];
@@ -29,6 +29,11 @@ const site = ref<PublicSite>({
 const loaded = ref(false);
 
 provide('publicSite', site);
+
+const topNav = computed(() => site.value.pages.filter((p) => !p.parentId));
+function navChildren(id: string) {
+  return site.value.pages.filter((p) => p.parentId === id);
+}
 
 onMounted(async () => {
   try {
@@ -61,9 +66,19 @@ async function logout() {
       <router-link to="/" class="brand">{{ site.siteTitle }}</router-link>
       <nav class="pub-nav">
         <router-link to="/" class="nav-link">首页</router-link>
-        <router-link v-for="p in site.pages" :key="p.slug" :to="`/page/${p.slug}`" class="nav-link">
-          {{ p.navLabel }}
-        </router-link>
+        <template v-for="p in topNav" :key="p.slug">
+          <el-dropdown v-if="navChildren(p.id).length" trigger="hover">
+            <router-link :to="`/page/${p.slug}`" class="nav-link">{{ p.navLabel }} ▾</router-link>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="c in navChildren(p.id)" :key="c.slug">
+                  <router-link :to="`/page/${c.slug}`" class="sub-link">{{ c.navLabel }}</router-link>
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <router-link v-else :to="`/page/${p.slug}`" class="nav-link">{{ p.navLabel }}</router-link>
+        </template>
       </nav>
       <div class="pub-right">
         <ThemeSwitcher />
@@ -105,6 +120,8 @@ async function logout() {
 .nav-link { color: var(--sb-body); text-decoration: none; font-size: 14px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
 .nav-link:hover { background: var(--sb-surface-soft); color: var(--sb-ink); }
 .nav-link.router-link-active { color: var(--sb-accent); font-weight: 600; }
+.sub-link { color: var(--sb-body); text-decoration: none; display: block; }
+.sub-link:hover { color: var(--sb-accent); }
 .pub-right { display: flex; align-items: center; gap: 8px; }
 .pub-user { font-size: 14px; color: var(--sb-ink); font-weight: 500; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub-main { flex: 1; }

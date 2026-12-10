@@ -1,6 +1,6 @@
 <!-- SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top -->
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { http } from '../../api/http';
 import RichTextEditor from '../../components/RichTextEditor.vue';
@@ -252,7 +252,7 @@ async function copyTenantId(id: string) {
   }
 }
 
-// ---------- 官网内容（CMS）：导航菜单自定义 + 富文本编辑 + 发布 ----------
+// ---------- 官网内容（CMS）：导航菜单自定义 + 富文本编辑 + 发布 + 拖拽主次排序 + 在线留言 ----------
 interface SitePageRow {
   id: string;
   slug: string;
@@ -261,6 +261,9 @@ interface SitePageRow {
   navOrder: number;
   published: boolean;
   contentHtml: string;
+  kind: string;
+  guestbookEmail: string | null;
+  parentId: string | null;
 }
 const sitePages = ref<SitePageRow[]>([]);
 const pageDialog = reactive({
@@ -272,8 +275,17 @@ const pageDialog = reactive({
   navOrder: 0,
   published: false,
   contentHtml: '',
+  kind: 'CONTENT',
+  guestbookEmail: '',
+  parentId: null as string | null,
 });
 const savingPage = ref(false);
+const msgDialog = reactive({ visible: false, title: '', rows: [] as Array<Record<string, unknown>> });
+
+const topPages = computed(() => sitePages.value.filter((p) => !p.parentId).sort((a, b) => a.navOrder - b.navOrder));
+function childrenOf(id: string) {
+  return sitePages.value.filter((p) => p.parentId === id).sort((a, b) => a.navOrder - b.navOrder);
+}
 
 async function loadPages() {
   const { data } = await http.get('/platform/site-pages');
@@ -283,12 +295,13 @@ async function loadPages() {
 function openPageCreate() {
   Object.assign(pageDialog, {
     visible: true, id: '', slug: '', title: '', navLabel: '',
-    navOrder: (sitePages.value.length + 1) * 10, published: false, contentHtml: '',
+    navOrder: (topPages.value.length + 1) * 10, published: false, contentHtml: '',
+    kind: 'CONTENT', guestbookEmail: '', parentId: null,
   });
 }
 
 function openPageEdit(row: SitePageRow) {
-  Object.assign(pageDialog, { visible: true, ...row });
+  Object.assign(pageDialog, { visible: true, ...row, guestbookEmail: row.guestbookEmail ?? '', parentId: row.parentId ?? null });
 }
 
 async function savePage() {
@@ -308,6 +321,9 @@ async function savePage() {
       navOrder: Number(pageDialog.navOrder) || 0,
       published: pageDialog.published,
       contentHtml: pageDialog.contentHtml,
+      kind: pageDialog.kind,
+      guestbookEmail: pageDialog.guestbookEmail.trim() || undefined,
+      parentId: pageDialog.parentId,
     };
     if (pageDialog.id) await http.patch(`/platform/site-pages/${pageDialog.id}`, body);
     else await http.post('/platform/site-pages', { slug: pageDialog.slug, ...body });
@@ -333,7 +349,7 @@ async function togglePublish(row: SitePageRow) {
 
 async function removePage(row: SitePageRow) {
   try {
-    await ElMessageBox.confirm(`删除页面「${row.title}」后官网对应导航与内容立即消失，确定删除？`, '删除官网页面', {
+    await ElMessageBox.confirm(`删除页面「${row.title}」？其子菜单与留言会一并删除，官网立即消失。`, '删除官网页面', {
       confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning',
     });
   } catch {
@@ -342,6 +358,70 @@ async function removePage(row: SitePageRow) {
   try {
     await http.delete(`/platform/site-pages/${row.id}`);
     ElMessage.success('页面已删除');
+    await loadPages();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function openMessages(row: SitePageRow) {
+  const { data } = await http.get(`/platform/site-pages/${row.id}/messages`);
+  msgDialog.rows = data;
+  msgDialog.title = row.title;
+  msgDialog.visible = true;
+}
+
+// ----- 拖拽：行上 1/4=排到它前面，下 1/4=排到它后面，中间=成为它的子菜单 -----
+const dragId = ref('');
+const dropHint = ref<{ id: string; mode: 'before' | 'after' | 'child' } | null>(null);
+
+function onDragStart(row: SitePageRow) {
+  dragId.value = row.id;
+}
+function onDragOver(e: DragEvent, row: SitePageRow) {
+  if (!dragId.value || dragId.value === row.id) return;
+  e.preventDefault();
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const ratio = (e.clientY - rect.top) / rect.height;
+  const mode = ratio < 0.25 ? 'before' : ratio > 0.75 ? 'after' : 'child';
+  dropHint.value = { id: row.id, mode };
+}
+function onDragLeave() {
+  dropHint.value = null;
+}
+async function onDrop(e: DragEvent, row: SitePageRow) {
+  e.preventDefault();
+  const dragged = sitePages.value.find((p) => p.id === dragId.value);
+  const mode = dropHint.value?.mode ?? 'after';
+  dragId.value = '';
+  dropHint.value = null;
+  if (!dragged || dragged.id === row.id) return;
+  let items: { id: string; parentId: string | null; navOrder: number }[];
+  if (mode === 'child') {
+    items = [{ id: dragged.id, parentId: row.id, navOrder: (childrenOf(row.id).length + 1) * 10 }];
+  } else {
+    const levelParent = row.parentId;
+    const siblings = sitePages.value
+      .filter((p) => (p.parentId ?? null) === (levelParent ?? null) && p.id !== dragged.id)
+      .sort((a, b) => a.navOrder - b.navOrder);
+    const idx = siblings.findIndex((p) => p.id === row.id);
+    siblings.splice(mode === 'before' ? idx : idx + 1, 0, dragged);
+    items = siblings.map((p, i) => ({ id: p.id, parentId: levelParent ?? null, navOrder: (i + 1) * 10 }));
+  }
+  try {
+    await http.post('/platform/site-pages/reorder', { items });
+    ElMessage.success(mode === 'child' ? `已挂到「${row.navLabel}」下面成为子菜单` : '顺序已调整');
+    await loadPages();
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : String(err));
+  }
+}
+async function promoteTop(row: SitePageRow) {
+  try {
+    await http.post('/platform/site-pages/reorder', {
+      items: [{ id: row.id, parentId: null, navOrder: (topPages.value.length + 1) * 10 }],
+    });
+    ElMessage.success('已移回顶级菜单');
     await loadPages();
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e));
@@ -471,26 +551,46 @@ async function clearCache() {
           <template #header>官网页面与导航菜单（输入域名看到的公开网站）</template>
           <p class="tip" style="margin: 0 0 12px">
             首页自动展示系统功能与套餐价格；这里加的页面会出现在官网顶部导航。
-            顺序数字越小越靠前；「发布」开关打开后访客才看得到。站点标题与描述在「网站与 SEO」里改。
+            按住行拖动：放到某行中间=成为它的子菜单，放到行上/下边缘=同级排序。「在线留言」页自带访客表单，留言自动发到你设置的邮箱（留空=系统邮箱）。
           </p>
           <el-button type="primary" size="small" @click="openPageCreate">新建页面</el-button>
-          <el-table :data="sitePages" size="small" style="margin-top: 12px">
-            <el-table-column prop="navOrder" label="顺序" width="60" />
-            <el-table-column prop="navLabel" label="导航名称" min-width="100" />
-            <el-table-column prop="title" label="页面标题" min-width="140" />
-            <el-table-column prop="slug" label="URL 短名" min-width="110" />
-            <el-table-column label="发布" width="80">
-              <template #default="{ row }">
-                <el-switch :model-value="row.published" @change="togglePublish(row)" />
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="130">
-              <template #default="{ row }">
-                <el-button size="small" @click="openPageEdit(row)">编辑</el-button>
-                <el-button size="small" type="danger" @click="removePage(row)">删除</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+          <div class="cms-list">
+            <template v-for="top in topPages" :key="top.id">
+              <div
+                class="cms-row" :class="{ 'drop-before': dropHint?.id === top.id && dropHint.mode === 'before', 'drop-after': dropHint?.id === top.id && dropHint.mode === 'after', 'drop-child': dropHint?.id === top.id && dropHint.mode === 'child' }"
+                draggable="true" @dragstart="onDragStart(top)" @dragover="onDragOver($event, top)" @dragleave="onDragLeave" @drop="onDrop($event, top)" @dragend="dragId = ''; dropHint = null"
+              >
+                <span class="grip" title="拖动排序 / 拖到别的行中间成为子菜单">⠿</span>
+                <span class="cms-name">{{ top.navLabel }}<el-tag v-if="top.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag></span>
+                <span class="cms-title">{{ top.title }}</span>
+                <span class="cms-slug">{{ top.slug }}</span>
+                <el-switch :model-value="top.published" @change="togglePublish(top)" />
+                <span class="cms-ops">
+                  <el-button size="small" @click="openPageEdit(top)">编辑</el-button>
+                  <el-button v-if="top.kind === 'GUESTBOOK'" size="small" @click="openMessages(top)">留言</el-button>
+                  <el-button size="small" type="danger" @click="removePage(top)">删除</el-button>
+                </span>
+              </div>
+              <div
+                v-for="ch in childrenOf(top.id)" :key="ch.id"
+                class="cms-row child" :class="{ 'drop-before': dropHint?.id === ch.id && dropHint.mode === 'before', 'drop-after': dropHint?.id === ch.id && dropHint.mode === 'after', 'drop-child': dropHint?.id === ch.id && dropHint.mode === 'child' }"
+                draggable="true" @dragstart="onDragStart(ch)" @dragover="onDragOver($event, ch)" @dragleave="onDragLeave" @drop="onDrop($event, ch)" @dragend="dragId = ''; dropHint = null"
+              >
+                <span class="grip" title="拖动排序">⠿</span>
+                <span class="cms-name">└ {{ ch.navLabel }}<el-tag v-if="ch.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag></span>
+                <span class="cms-title">{{ ch.title }}</span>
+                <span class="cms-slug">{{ ch.slug }}</span>
+                <el-switch :model-value="ch.published" @change="togglePublish(ch)" />
+                <span class="cms-ops">
+                  <el-button size="small" @click="openPageEdit(ch)">编辑</el-button>
+                  <el-button v-if="ch.kind === 'GUESTBOOK'" size="small" @click="openMessages(ch)">留言</el-button>
+                  <el-button size="small" @click="promoteTop(ch)">升顶级</el-button>
+                  <el-button size="small" type="danger" @click="removePage(ch)">删除</el-button>
+                </span>
+              </div>
+            </template>
+            <p v-if="!sitePages.length" class="tip">还没有页面，点「新建页面」开始。</p>
+          </div>
         </el-card>
       </el-tab-pane>
 
@@ -566,6 +666,20 @@ async function clearCache() {
         <el-form-item label="导航顺序">
           <el-input v-model.number="pageDialog.navOrder" placeholder="数字越小越靠前" />
         </el-form-item>
+        <el-form-item label="页面类型">
+          <el-select v-model="pageDialog.kind" style="width: 200px">
+            <el-option label="内容页（富文本）" value="CONTENT" />
+            <el-option label="在线留言（表单+邮件）" value="GUESTBOOK" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="pageDialog.kind === 'GUESTBOOK'" label="接收邮箱">
+          <el-input v-model="pageDialog.guestbookEmail" placeholder="留空=自动用系统邮箱；可填独立邮箱方便以后更换" />
+        </el-form-item>
+        <el-form-item label="父菜单">
+          <el-select v-model="pageDialog.parentId" clearable placeholder="顶级菜单" style="width: 200px">
+            <el-option v-for="p in topPages.filter((x) => x.id !== pageDialog.id)" :key="p.id" :label="p.navLabel" :value="p.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="立即发布">
           <el-switch v-model="pageDialog.published" />
           <span class="tip">关闭=仅保存草稿，官网不显示</span>
@@ -578,6 +692,21 @@ async function clearCache() {
         <el-button @click="pageDialog.visible = false">取消</el-button>
         <el-button type="primary" :loading="savingPage" @click="savePage">保存</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="msgDialog.visible" :title="`「${msgDialog.title}」的访客留言`" width="640px">
+      <el-table :data="msgDialog.rows" size="small" max-height="420">
+        <el-table-column prop="name" label="称呼" width="100" />
+        <el-table-column prop="contact" label="联系方式" width="140" />
+        <el-table-column prop="content" label="留言内容" min-width="200" show-overflow-tooltip />
+        <el-table-column label="邮件" width="70">
+          <template #default="{ row }">{{ row.mailed ? '已发' : '未发' }}</template>
+        </el-table-column>
+        <el-table-column label="时间" width="150">
+          <template #default="{ row }">{{ new Date(row.createdAt as string).toLocaleString() }}</template>
+        </el-table-column>
+      </el-table>
+      <p class="tip">「未发」=留言已存进系统但邮件没发出去（系统邮箱未配置或发送失败），配置好系统邮箱后新留言会自动发。</p>
     </el-dialog>
   </div>
 </template>
@@ -596,4 +725,20 @@ async function clearCache() {
 .tenant-ops { display: flex; flex-wrap: wrap; gap: 4px; }
 .tenant-ops .el-button + .el-button { margin-left: 0; }
 .tid { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: #606266; margin-right: 4px; }
+/* 官网页面拖拽列表 */
+.cms-list { margin-top: 12px; display: grid; gap: 4px; }
+.cms-row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px;
+  border: 1px solid var(--sb-hairline); border-radius: var(--sb-radius-btn); background: var(--sb-surface);
+}
+.cms-row.child { margin-left: 28px; }
+.cms-row.drop-before { border-top: 2px solid var(--sb-accent); }
+.cms-row.drop-after { border-bottom: 2px solid var(--sb-accent); }
+.cms-row.drop-child { background: var(--sb-surface-soft); box-shadow: inset 0 0 0 2px var(--sb-accent); }
+.grip { cursor: grab; color: var(--sb-muted); user-select: none; }
+.cms-name { font-weight: 600; color: var(--sb-ink); min-width: 110px; }
+.cms-title { color: var(--sb-body); font-size: 13px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cms-slug { font-family: var(--sb-font-mono); font-size: 12px; color: var(--sb-muted); }
+.cms-ops { display: flex; gap: 4px; }
+.cms-ops .el-button + .el-button { margin-left: 0; }
 </style>

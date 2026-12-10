@@ -1,5 +1,5 @@
 // SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { Public, Roles } from '../auth/decorators/auth.decorators';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AccessTokenPayload } from '../auth/auth.types';
@@ -30,6 +30,12 @@ export class BillingController {
   @Patch('plans/:code')
   updatePlan(@Param('code') code: string, @Body() dto: Partial<PlanDto>) {
     return this.billing.updatePlan(code, dto);
+  }
+
+  @Roles('PLATFORM_ADMIN')
+  @Delete('plans/:code')
+  deletePlan(@Param('code') code: string) {
+    return this.billing.deletePlan(code);
   }
 
   @Get('subscription')
