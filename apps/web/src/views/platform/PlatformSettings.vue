@@ -279,18 +279,18 @@ async function clearCache() {
         <el-card class="block" shadow="never" style="margin-top: 16px">
           <template #header>租户列表（可停用 / 备注 / 调整服务期限 / 删除）</template>
           <el-table :data="tenants" size="small">
-            <el-table-column prop="name" label="租户" min-width="130" />
-            <el-table-column label="状态" width="90">
+            <el-table-column prop="name" label="租户" min-width="110" />
+            <el-table-column label="状态" width="76">
               <template #default="{ row }">
                 <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'SUSPENDED' ? 'danger' : 'warning'" size="small">
                   {{ STATUS_LABEL[row.status] ?? row.status }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="管理员邮箱" min-width="180">
+            <el-table-column label="管理员邮箱" min-width="150">
               <template #default="{ row }">{{ row.adminEmails.join('、') || '—' }}</template>
             </el-table-column>
-            <el-table-column label="套餐 / 到期" min-width="160">
+            <el-table-column label="套餐 / 到期" min-width="130">
               <template #default="{ row }">
                 <template v-if="row.subscription">
                   {{ row.subscription.planName }}
@@ -299,18 +299,20 @@ async function clearCache() {
                 <span v-else class="tip">未开通（不限量）</span>
               </template>
             </el-table-column>
-            <el-table-column label="备注" min-width="120">
+            <el-table-column label="备注" min-width="90">
               <template #default="{ row }">{{ row.adminNote || '—' }}</template>
             </el-table-column>
-            <el-table-column prop="memberCount" label="成员" width="60" />
-            <el-table-column label="操作" width="270" fixed="right">
+            <el-table-column prop="memberCount" label="成员" width="52" />
+            <el-table-column label="操作" width="232">
               <template #default="{ row }">
-                <el-button size="small" :loading="busyTenantId === row.id" @click="toggleTenant(row)">
-                  {{ row.status === 'SUSPENDED' ? '启用' : '停用' }}
-                </el-button>
-                <el-button size="small" @click="editNote(row)">备注</el-button>
-                <el-button size="small" :loading="busyTenantId === row.id" @click="adjustPeriod(row)">期限</el-button>
-                <el-button size="small" type="danger" :loading="busyTenantId === row.id" @click="removeTenant(row)">删除</el-button>
+                <div class="tenant-ops">
+                  <el-button size="small" :loading="busyTenantId === row.id" @click="toggleTenant(row)">
+                    {{ row.status === 'SUSPENDED' ? '启用' : '停用' }}
+                  </el-button>
+                  <el-button size="small" @click="editNote(row)">备注</el-button>
+                  <el-button size="small" :loading="busyTenantId === row.id" @click="adjustPeriod(row)">期限</el-button>
+                  <el-button size="small" type="danger" :loading="busyTenantId === row.id" @click="removeTenant(row)">删除</el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -400,4 +402,7 @@ async function clearCache() {
 .block { width: 100%; }
 .tip { margin-left: 12px; color: #909399; font-size: 12px; }
 .create-form { max-width: 560px; }
+/* 操作按钮允许换行，表格整体不产生横向滚动，状态标签始终紧跟租户名 */
+.tenant-ops { display: flex; flex-wrap: wrap; gap: 4px; }
+.tenant-ops .el-button + .el-button { margin-left: 0; }
 </style>
