@@ -1,7 +1,7 @@
 <!-- SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top -->
 <script setup lang="ts">
 import { computed, onMounted, provide, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { http } from '../api/http';
 import { useAuthStore } from '../stores/auth';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
@@ -20,6 +20,7 @@ interface PublicSite {
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 const site = ref<PublicSite>({
   siteTitle: 'SupplyBridge',
   siteDescription: '',
@@ -40,6 +41,11 @@ function navChildren(id: string) {
 function navText(p: { navLabel: string; title: string }) {
   const t = (p.navLabel || p.title).replace(/[（(][^（）()]*[）)]/g, '').trim();
   return t || p.navLabel || p.title;
+}
+/** 高亮：父菜单在本页或任一子页时都亮；首页只在自己时亮 */
+function navActive(p: { id: string; slug: string }) {
+  if (route.path === `/page/${p.slug}`) return true;
+  return navChildren(p.id).some((c) => route.path === `/page/${c.slug}`);
 }
 
 onMounted(async () => {
@@ -72,19 +78,19 @@ async function logout() {
     <header class="pub-header">
       <router-link to="/" class="brand">{{ site.siteTitle }}</router-link>
       <nav class="pub-nav">
-        <router-link to="/" class="nav-link">首页</router-link>
+        <router-link to="/" :class="['nav-link', { 'nav-active': route.path === '/' }]">首页</router-link>
         <template v-for="p in topNav" :key="p.slug">
           <el-dropdown v-if="navChildren(p.id).length" trigger="hover" popper-class="pub-nav-pop">
-            <router-link :to="`/page/${p.slug}`" class="nav-link">{{ navText(p) }}<span class="caret"></span></router-link>
+            <router-link :to="`/page/${p.slug}`" :class="['nav-link', { 'nav-active': navActive(p) }]">{{ navText(p) }}<span class="caret"></span></router-link>
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item v-for="c in navChildren(p.id)" :key="c.slug">
-                  <router-link :to="`/page/${c.slug}`" class="sub-link">{{ navText(c) }}</router-link>
+                  <router-link :to="`/page/${c.slug}`" :class="['sub-link', { 'nav-active': route.path === `/page/${c.slug}` }]">{{ navText(c) }}</router-link>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <router-link v-else :to="`/page/${p.slug}`" class="nav-link">{{ navText(p) }}</router-link>
+          <router-link v-else :to="`/page/${p.slug}`" :class="['nav-link', { 'nav-active': navActive(p) }]">{{ navText(p) }}</router-link>
         </template>
       </nav>
       <div class="pub-right">
@@ -127,9 +133,11 @@ async function logout() {
 }
 .brand { font-family: var(--sb-font-display); font-weight: 600; font-size: 18px; color: var(--sb-ink); text-decoration: none; letter-spacing: var(--sb-head-tracking); }
 .pub-nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
-.nav-link { color: var(--sb-body); text-decoration: none; font-size: 15px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
-.nav-link:hover { background: var(--sb-surface-soft); color: var(--sb-ink); }
-.nav-link.router-link-active { color: var(--sb-accent); font-weight: 600; }
+.pub-nav { align-items: center; }
+.pub-nav :deep(.el-dropdown), .pub-nav :deep(.el-tooltip__trigger) { display: inline-flex; align-items: center; }
+.nav-link { display: inline-flex; align-items: center; color: var(--sb-body); text-decoration: none; font-size: 15px; padding: 6px 12px; white-space: nowrap; outline: none; }
+.nav-link:hover { color: var(--sb-accent); }
+.nav-active { color: var(--sb-accent); font-weight: 600; }
 .sub-link { color: var(--sb-body); text-decoration: none; display: block; padding: 8px 18px; font-size: 14px; }
 .sub-link:hover { color: var(--sb-accent); background: var(--sb-surface-soft); }
 .caret { display: inline-block; width: 0; height: 0; margin-left: 6px; vertical-align: middle; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid currentColor; opacity: .7; }
