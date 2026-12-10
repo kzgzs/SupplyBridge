@@ -51,6 +51,7 @@ pnpm install --registry=https://registry.npmmirror.com
 pnpm --filter @supplybridge/shared build
 pnpm exec prisma generate
 pnpm --filter @supplybridge/api build
+chattr -i apps/web/dist/.user.ini 2>/dev/null; rm -f apps/web/dist/.user.ini
 pnpm --filter @supplybridge/web build
 ```
 
@@ -188,6 +189,7 @@ pnpm install --registry=https://registry.npmmirror.com
 pnpm --filter @supplybridge/shared build
 pnpm exec prisma generate
 pnpm --filter @supplybridge/api build
+chattr -i apps/web/dist/.user.ini 2>/dev/null; rm -f apps/web/dist/.user.ini
 pnpm --filter @supplybridge/web build
 pnpm db:deploy
 ```
