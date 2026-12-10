@@ -127,6 +127,10 @@ export class PlatformService {
             planName: t.subscription.plan.name,
             status: t.subscription.status,
             currentPeriodEnd: t.subscription.currentPeriodEnd,
+            maxStores: t.subscription.plan.maxStores,
+            maxMonthlyOrders: t.subscription.plan.maxMonthlyOrders,
+            priceMonthly: Number(t.subscription.plan.priceMonthly),
+            currency: t.subscription.plan.currency,
           }
         : null,
     }));
