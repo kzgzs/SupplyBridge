@@ -14,7 +14,10 @@ import {
 } from './connection-status.display';
 
 const auth = useAuthStore();
-const canManageManual = computed(() => auth.activeMembership?.role === 'MERCHANT_ADMIN');
+const canManageManual = computed(() => {
+  const role = auth.activeMembership?.role;
+  return role === 'MERCHANT_ADMIN' || role === 'PLATFORM_ADMIN';
+});
 
 const activeTab = ref('alibaba');
 

@@ -26,7 +26,7 @@ export class IntegrationsController {
   }
 
   @Post('authorize')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   authorize(@CurrentUser() user: AccessTokenPayload, @Body() dto: StartAlibabaOAuthDto) {
     return this.integrations.startAuthorization(user, dto.label);
   }
@@ -38,26 +38,26 @@ export class IntegrationsController {
   }
 
   @Post(':id/test')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   test(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string) {
     return this.integrations.testAuthorization(user, id);
   }
 
   @Post(':id/refresh')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   refresh(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string) {
     return this.integrations.refresh(user, id);
   }
 
   @Delete(':id')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   revoke(@CurrentUser() user: AccessTokenPayload, @Param('id') id: string) {
     return this.integrations.revoke(user, id);
   }
 
   /** 第四十五阶段：租户级账号跨商店共享开关，仅商家管理员可修改，服务端记录前后值审计。 */
   @Patch(':id/shared-scope')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   updateSharedScope(
     @CurrentUser() user: AccessTokenPayload,
     @Param('id') id: string,
@@ -71,27 +71,27 @@ export class IntegrationsController {
    * 商家职员可读；所有写操作仍由 MERCHANT_ADMIN 专属接口与 RolesGuard 强制。
    */
   @Get('binding-options')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   bindingOptions(@CurrentUser() user: AccessTokenPayload) {
     return this.integrations.getBindingOptions(user);
   }
 
   /** 第四十六阶段：租户内全部商店级绑定（含商店/供应商/账号安全展示字段）。 */
   @Get('store-bindings')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   listAllStoreBindings(@CurrentUser() user: AccessTokenPayload) {
     return this.integrations.listAllStoreBindings(user);
   }
 
   @Get('suppliers/:supplierId/store-bindings')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   listStoreBindings(@CurrentUser() user: AccessTokenPayload, @Param('supplierId') supplierId: string) {
     return this.integrations.listSupplierStoreBindings(user, supplierId);
   }
 
   /** 供应商 × 商店级账号绑定（解决同供应商跨商店使用不同 1688 账号），仅商家管理员可写。 */
   @Put('suppliers/:supplierId/store-bindings')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   upsertStoreBinding(
     @CurrentUser() user: AccessTokenPayload,
     @Param('supplierId') supplierId: string,
@@ -101,7 +101,7 @@ export class IntegrationsController {
   }
 
   @Delete('suppliers/:supplierId/store-bindings/:storeId')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   deleteStoreBinding(
     @CurrentUser() user: AccessTokenPayload,
     @Param('supplierId') supplierId: string,
@@ -112,7 +112,7 @@ export class IntegrationsController {
 
   /** 供应商租户级默认账号；传 null 解除。路由优先级低于商店级绑定。 */
   @Put('suppliers/:supplierId/default-account')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   setDefaultAccount(
     @CurrentUser() user: AccessTokenPayload,
     @Param('supplierId') supplierId: string,
@@ -123,7 +123,7 @@ export class IntegrationsController {
 
   /** 第五十一阶段：手动录入商家自己的 1688 应用凭据（自用入驻，无需 OAuth）。 */
   @Post('accounts/manual')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   createManualAccount(
     @CurrentUser() user: AccessTokenPayload,
     @Body() dto: CreateManualAlibabaAccountDto,
@@ -133,7 +133,7 @@ export class IntegrationsController {
 
   /** 第五十一阶段：远程验证手动账号（真实商品详情接口）。 */
   @Post(':id/verify')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   verifyAccount(
     @CurrentUser() user: AccessTokenPayload,
     @Param('id') id: string,
@@ -144,7 +144,7 @@ export class IntegrationsController {
 
   /** 第五十一阶段：按供应商开启/关闭真实采购（开启前强制远程验证）。 */
   @Put('suppliers/:supplierId/live-procurement')
-  @Roles('MERCHANT_ADMIN')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN')
   setLiveProcurement(
     @CurrentUser() user: AccessTokenPayload,
     @Param('supplierId') supplierId: string,
@@ -155,7 +155,7 @@ export class IntegrationsController {
 
   /** 第五十一阶段：读取供应商真实采购开关状态。 */
   @Get('suppliers/:supplierId/live-procurement')
-  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
   getLiveProcurement(
     @CurrentUser() user: AccessTokenPayload,
     @Param('supplierId') supplierId: string,
