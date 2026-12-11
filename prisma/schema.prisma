@@ -49,6 +49,7 @@ enum Platform {
   SHOPIFY
   TIKTOK
   TAOBAO
+  TMALL
   ALIBABA_1688
   PDD
   GENERIC
@@ -308,6 +309,8 @@ model Tenant {
   openApiDeliveries              OpenApiDelivery[]
   // 自定义供应链渠道（租户对接站长自建供应链网站）
   customChannelConfig            CustomChannelConfig?
+  // 第九十六阶段：商品采集（淘宝/天猫）
+  collectedProducts              CollectedProduct[]
 
   @@map("tenants")
 }
@@ -1555,4 +1558,56 @@ model OpenApiDelivery {
 
   @@index([tenantId, createdAt])
   @@map("open_api_deliveries")
+}
+
+// ===== 第九十六阶段：商品采集（淘宝/天猫链接解析 → 发布到商城） =====
+
+enum CollectionSource {
+  TAOBAO
+  TMALL
+}
+
+enum CollectionStatus {
+  PENDING
+  PARSING
+  READY
+  PUBLISHED
+  FAILED
+}
+
+model CollectedProduct {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  source      CollectionSource
+  sourceUrl   String           @map("source_url")
+  externalId  String?          @map("external_id")
+  title       String
+  description String?
+  imageUrls   Json             @default("[]") @map("image_urls")
+  status      CollectionStatus @default(PENDING)
+  error       String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  skus   CollectedSku[]
+
+  @@unique([tenantId, sourceUrl])
+  @@index([tenantId, status])
+  @@map("collected_products")
+}
+
+model CollectedSku {
+  id          String  @id @default(uuid()) @db.Uuid
+  productId   String  @map("product_id") @db.Uuid
+  name        String
+  imageUrl    String? @map("image_url")
+  sourcePrice Decimal @map("source_price") @db.Decimal(14, 4)
+  retailPrice Decimal @map("retail_price") @db.Decimal(14, 4)
+  stock       Int     @default(0)
+
+  product CollectedProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("collected_skus")
 }

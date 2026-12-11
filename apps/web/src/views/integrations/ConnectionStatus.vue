@@ -7,6 +7,7 @@ import { integrationsApi, type GateStatus, type IntegrationAccount } from '../..
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
+import CollectionTab from './CollectionTab.vue';
 import HelpTip from '../../components/HelpTip.vue';
 import {
   accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
@@ -440,6 +441,10 @@ GET  /api/v1/orders/by-key/{key}/shipment    → { "carrier", "trackingNumber", 
             <el-button type="success" :loading="importingCustom" @click="importCustom">导入商品</el-button>
           </el-form>
         </el-card>
+      </el-tab-pane>
+
+      <el-tab-pane label="采集" name="collection">
+        <CollectionTab />
       </el-tab-pane>
     </el-tabs>
 
