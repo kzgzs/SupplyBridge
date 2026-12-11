@@ -24,6 +24,7 @@ export interface CreateChargeDto {
   purpose?: string;
   description?: string;
   returnUrl?: string;
+  openid?: string;
 }
 
 export interface PurchasePlanDto {
@@ -67,6 +68,7 @@ const CONFIG_FIELDS: Record<ProviderCode, Array<{ key: string; label: string }>>
   PAYPAL: [
     { key: 'clientId', label: 'Client ID' },
     { key: 'clientSecret', label: 'Client Secret' },
+    { key: 'webhookId', label: 'Webhook ID（回调验签用）' },
     { key: 'baseUrl', label: '接口地址（沙箱 https://api-m.sandbox.paypal.com）' },
   ],
   PAYONEER: [
@@ -112,12 +114,17 @@ export class PaymentsService {
             mchId: cfg.mchId || env.WECHAT_PAY_MCH_ID,
             apiV3Key: cfg.apiV3Key || env.WECHAT_PAY_API_V3_KEY,
             appId: cfg.appId || env.WECHAT_PAY_APP_ID,
+            privateKeyPem: cfg.privateKeyPem || env.WECHAT_PAY_PRIVATE_KEY_PEM,
+            serialNo: cfg.serialNo || env.WECHAT_PAY_SERIAL_NO,
+            platformCert: cfg.platformCert || env.WECHAT_PAY_PLATFORM_CERT,
+            notifyUrl: cfg.notifyUrl || env.WECHAT_PAY_NOTIFY_URL,
           });
         case 'ALIPAY':
           return new AlipayGateway({
             appId: cfg.appId || env.ALIPAY_APP_ID,
             privateKey: cfg.privateKey || env.ALIPAY_PRIVATE_KEY,
             alipayPublicKey: cfg.alipayPublicKey || env.ALIPAY_PUBLIC_KEY,
+            notifyUrl: cfg.notifyUrl || env.ALIPAY_NOTIFY_URL,
           });
         case 'STRIPE':
           return new StripeGateway({
@@ -129,6 +136,7 @@ export class PaymentsService {
             clientId: cfg.clientId || env.PAYPAL_CLIENT_ID,
             clientSecret: cfg.clientSecret || env.PAYPAL_CLIENT_SECRET,
             baseUrl: cfg.baseUrl || env.PAYPAL_BASE_URL,
+            webhookId: cfg.webhookId || env.PAYPAL_WEBHOOK_ID,
           });
         case 'PAYONEER':
           return new PayoneerGateway({
@@ -221,12 +229,12 @@ export class PaymentsService {
     }
 
     try {
-      const charge = await gw.createCharge({ outTradeNo, amount: String(amount), currency, description: dto.description || 'SupplyBridge', returnUrl: dto.returnUrl });
+      const charge = await gw.createCharge({ outTradeNo, amount: String(amount), currency, description: dto.description || 'SupplyBridge', returnUrl: dto.returnUrl, openid: dto.openid });
       await this.prisma.paymentTransaction.update({ where: { id: tx.id }, data: { providerTradeNo: charge.providerTradeNo, status: 'PENDING', payUrl: charge.payUrl } });
-      return { outTradeNo, status: 'PENDING', sandbox: false, provider, payUrl: charge.payUrl };
+      return { outTradeNo, status: 'PENDING', sandbox: false, provider, payUrl: charge.payUrl, jsapi: charge.jsapi };
     } catch (e) {
       await this.prisma.paymentTransaction.update({ where: { id: tx.id }, data: { status: 'FAILED' } });
-      if (e instanceof RequiresManualError) throw new BadRequestException(`需商户证书联调：${e.message}（可开启沙箱先演示流程）`);
+      if (e instanceof RequiresManualError) throw new BadRequestException(`渠道配置不完整：${e.message}（补齐保存后即真实收款；未补齐可开沙箱演示）`);
       if (e instanceof UnsupportedError) throw new BadRequestException(e.message);
       throw new BadRequestException(`发起支付失败：${(e as Error).message}`);
     }
@@ -263,34 +271,45 @@ export class PaymentsService {
     return this.handleWebhook(tx.provider, raw, sig, body);
   }
 
-  async handleWebhook(providerRaw: string, rawBody: string, signature: string | undefined, parsed: { outTradeNo?: string; status?: string; providerTradeNo?: string }) {
+  async handleWebhook(providerRaw: string, rawBody: string, signature: string | undefined, parsed: { outTradeNo?: string; status?: string; providerTradeNo?: string }, headers: Record<string, string | undefined> = {}) {
     const provider = this.assertProvider(providerRaw);
     const { gw } = await this.gateway(provider);
     const sandbox = await this.sandboxOn();
+    let body = parsed;
+    let sig = signature;
+    if (provider === 'ALIPAY' && (!sandbox || gw.live)) {
+      const p = new URLSearchParams(rawBody);
+      body = { outTradeNo: p.get('out_trade_no') ?? undefined, status: p.get('trade_status') ?? undefined, providerTradeNo: p.get('trade_no') ?? undefined };
+      sig = p.get('sign') ?? undefined;
+    }
     let ok = false;
     if (sandbox && !gw.live) {
       const expect = sandboxSignature(parsed.outTradeNo ?? '', parsed.status ?? '', this.sandboxSecret());
       ok = signature === expect;
     } else {
       try {
-        ok = await gw.verifyWebhook(rawBody, signature);
+        ok = await gw.verifyWebhook(rawBody, sig, headers);
       } catch (e) {
-        if (e instanceof RequiresManualError) throw new BadRequestException(`回调需商户验签联调：${e.message}`);
+        if (e instanceof RequiresManualError) throw new BadRequestException(`回调验签配置不完整：${e.message}`);
         throw e;
       }
     }
     if (!ok) throw new ForbiddenException('回调验签失败');
+    // 沙箱桩回调是平台自带信封（无微信 resource），仅真实链路才解析 APIv3 密文
+    if (provider === 'WECHAT_PAY' && gw instanceof WechatPayGateway && (gw.live || !sandbox)) body = gw.parseCallback(rawBody);
 
-    const tx = await this.prisma.paymentTransaction.findUnique({ where: { outTradeNo: parsed.outTradeNo } });
+    const tx = await this.prisma.paymentTransaction.findUnique({ where: { outTradeNo: body.outTradeNo } });
     if (!tx) throw new BadRequestException('支付单不存在');
     if (tx.status === 'PAID') return { ok: true, idempotent: true };
-    const statusUpper = (parsed.status ?? '').toUpperCase();
-    const next = statusUpper === 'PAID' ? 'PAID' : statusUpper === 'REFUNDED' ? 'REFUNDED' : 'FAILED';
+    const statusUpper = (body.status ?? '').toUpperCase();
+    // 支付宝通知用 TRADE_SUCCESS/TRADE_FINISHED 表示已付款
+    const paidLike = statusUpper === 'PAID' || statusUpper === 'TRADE_SUCCESS' || statusUpper === 'TRADE_FINISHED';
+    const next = paidLike ? 'PAID' : statusUpper === 'REFUNDED' ? 'REFUNDED' : 'FAILED';
     await this.prisma.paymentTransaction.update({
       where: { id: tx.id },
       data: {
         status: next,
-        providerTradeNo: parsed.providerTradeNo ?? tx.providerTradeNo,
+        providerTradeNo: body.providerTradeNo ?? tx.providerTradeNo,
         raw: { ...((tx.raw ?? {}) as Record<string, unknown>), callback: rawBody.slice(0, 4000) } as Prisma.InputJsonValue,
         paidAt: next === 'PAID' ? new Date() : tx.paidAt,
       },
@@ -318,7 +337,7 @@ export class PaymentsService {
       await this.prisma.paymentTransaction.update({ where: { id: tx.id }, data: { status: 'REFUNDED' } });
       return { ok: true, sandbox: false, status: 'REFUNDED' };
     } catch (e) {
-      if (e instanceof RequiresManualError) throw new BadRequestException(`退款需商户证书联调：${e.message}`);
+      if (e instanceof RequiresManualError) throw new BadRequestException(`退款需补齐渠道配置：${e.message}`);
       if (e instanceof UnsupportedError) throw new BadRequestException(e.message);
       throw new BadRequestException(`退款失败：${(e as Error).message}`);
     }
