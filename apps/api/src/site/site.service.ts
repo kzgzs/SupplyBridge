@@ -15,6 +15,16 @@ export function sanitizeHtml(html: string): string {
     .slice(0, 200000);
 }
 
+/** 受支持的页面类型。 */
+export const PAGE_KINDS = ['CONTENT', 'GUESTBOOK', 'FOOTER', 'PRIVACY_POLICY', 'USER_AGREEMENT'] as const;
+/** 法务专用页：每类全站唯一，发布后被注册/付款流程识别为必勾协议。 */
+export const LEGAL_KINDS = ['PRIVACY_POLICY', 'USER_AGREEMENT'] as const;
+type LegalKind = (typeof LEGAL_KINDS)[number];
+
+function normalizeKind(kind?: string): string {
+  return (PAGE_KINDS as readonly string[]).includes(kind ?? '') ? kind! : 'CONTENT';
+}
+
 @Injectable()
 export class SiteService {
   constructor(
@@ -38,13 +48,25 @@ export class SiteService {
       where: { published: true, kind: 'FOOTER' },
       orderBy: { navOrder: 'asc' },
     });
+    const visiblePages = pages.filter((p) => p.kind !== 'FOOTER');
+    // 法务专用页（已发布）：注册/付款表单据此渲染必勾协议，缺哪个类型就不出对应勾选项
+    const legalPages: Record<LegalKind, { slug: string; title: string } | null> = {
+      PRIVACY_POLICY: null,
+      USER_AGREEMENT: null,
+    };
+    for (const p of visiblePages) {
+      if ((LEGAL_KINDS as readonly string[]).includes(p.kind) && !legalPages[p.kind as LegalKind]) {
+        legalPages[p.kind as LegalKind] = { slug: p.slug, title: p.title };
+      }
+    }
     return {
       footerHtml: footer ? sanitizeHtml(footer.contentHtml) : '',
       siteTitle: setting?.seoTitle || 'SupplyBridge 供应链自动推单平台',
       siteDescription:
         setting?.seoDescription || '商城订单自动推单到 1688 / 自定义供应链，库存同步、物流回传、利润报表一站式搞定。',
       registrationEnabled: setting?.registrationEnabled ?? false,
-      pages: pages.filter((p) => p.kind !== 'FOOTER'),
+      pages: visiblePages,
+      legalPages,
       plans: plans.map((p) => ({
         code: p.code,
         name: p.name,
@@ -113,6 +135,8 @@ export class SiteService {
   async createPage(dto: CreateSitePageDto) {
     const exists = await this.prisma.sitePage.findUnique({ where: { slug: dto.slug } });
     if (exists) throw new BadRequestException('slug 已存在，换一个（URL 里用的英文短名）');
+    const kind = normalizeKind(dto.kind);
+    await this.assertLegalKindUnique(kind, null);
     if (dto.parentId) await this.assertParent(dto.parentId, null);
     return this.prisma.sitePage.create({
       data: {
@@ -122,7 +146,7 @@ export class SiteService {
         navOrder: dto.navOrder ?? 0,
         published: dto.published ?? false,
         contentHtml: sanitizeHtml(dto.contentHtml ?? ''),
-        kind: dto.kind === 'GUESTBOOK' || dto.kind === 'FOOTER' ? dto.kind : 'CONTENT',
+        kind,
         guestbookEmail: dto.guestbookEmail?.trim() || null,
         parentId: dto.parentId ?? null,
       },
@@ -133,6 +157,8 @@ export class SiteService {
     const page = await this.prisma.sitePage.findUnique({ where: { id } });
     if (!page) throw new NotFoundException('页面不存在');
     if (dto.parentId !== undefined && dto.parentId !== null) await this.assertParent(dto.parentId, id);
+    const kind = dto.kind !== undefined ? normalizeKind(dto.kind) : page.kind;
+    await this.assertLegalKindUnique(kind, id);
     return this.prisma.sitePage.update({
       where: { id },
       data: {
@@ -141,11 +167,21 @@ export class SiteService {
         navOrder: dto.navOrder ?? page.navOrder,
         published: dto.published ?? page.published,
         contentHtml: dto.contentHtml !== undefined ? sanitizeHtml(dto.contentHtml) : page.contentHtml,
-        kind: dto.kind !== undefined ? (dto.kind === 'GUESTBOOK' || dto.kind === 'FOOTER' ? dto.kind : 'CONTENT') : page.kind,
+        kind,
         guestbookEmail: dto.guestbookEmail !== undefined ? dto.guestbookEmail?.trim() || null : page.guestbookEmail,
         parentId: dto.parentId !== undefined ? dto.parentId : page.parentId,
       },
     });
+  }
+
+  /** 法务专用页每类全站唯一：注册/付款按类型识别，重复会导致勾选项指向歧义。 */
+  private async assertLegalKindUnique(kind: string, selfId: string | null) {
+    if (!(LEGAL_KINDS as readonly string[]).includes(kind)) return;
+    const duplicate = await this.prisma.sitePage.findFirst({ where: { kind, NOT: selfId ? { id: selfId } : undefined } });
+    if (duplicate) {
+      const label = kind === 'PRIVACY_POLICY' ? '隐私政策' : '用户协议';
+      throw new BadRequestException(`${label}页已存在（每个专用类型只能建一个），请编辑原页面或先删除/改型`);
+    }
   }
 
   /** 拖拽排序/ nesting 批量落库；防环（父不能是自己或自己的后代） */

@@ -11,6 +11,7 @@ interface PublicSite {
   siteDescription: string;
   registrationEnabled: boolean;
   pages: { id: string; slug: string; title: string; navLabel: string; navOrder: number; kind: string; parentId: string | null }[];
+  legalPages: { PRIVACY_POLICY: { slug: string; title: string } | null; USER_AGREEMENT: { slug: string; title: string } | null };
   footerHtml: string;
   plans: {
     code: string; name: string; priceMonthly: number; currency: string;
@@ -26,6 +27,7 @@ const site = ref<PublicSite>({
   siteDescription: '',
   registrationEnabled: false,
   pages: [],
+  legalPages: { PRIVACY_POLICY: null, USER_AGREEMENT: null },
   plans: [],
   footerHtml: '',
 });

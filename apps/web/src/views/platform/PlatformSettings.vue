@@ -581,7 +581,7 @@ async function clearCache() {
                 draggable="true" @dragstart="onDragStart(top)" @dragover="onDragOver($event, top)" @dragleave="onDragLeave" @drop="onDrop($event, top)" @dragend="dragId = ''; dropHint = null"
               >
                 <span class="grip" title="拖动排序 / 拖到别的行中间成为子菜单">⠿</span>
-                <span class="cms-name">{{ top.navLabel }}<el-tag v-if="top.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag></span>
+                <span class="cms-name">{{ top.navLabel }}<el-tag v-if="top.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag><el-tag v-else-if="top.kind === 'PRIVACY_POLICY'" size="small" type="success" style="margin-left: 6px">隐私政策</el-tag><el-tag v-else-if="top.kind === 'USER_AGREEMENT'" size="small" type="success" style="margin-left: 6px">用户协议</el-tag><el-tag v-else-if="top.kind === 'FOOTER'" size="small" type="info" style="margin-left: 6px">页脚</el-tag></span>
                 <span class="cms-title">{{ top.title }}</span>
                 <span class="cms-slug">{{ top.slug }}</span>
                 <el-switch :model-value="top.published" @change="togglePublish(top)" />
@@ -597,7 +597,7 @@ async function clearCache() {
                 draggable="true" @dragstart="onDragStart(ch)" @dragover="onDragOver($event, ch)" @dragleave="onDragLeave" @drop="onDrop($event, ch)" @dragend="dragId = ''; dropHint = null"
               >
                 <span class="grip" title="拖动排序">⠿</span>
-                <span class="cms-name">└ {{ ch.navLabel }}<el-tag v-if="ch.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag></span>
+                <span class="cms-name">└ {{ ch.navLabel }}<el-tag v-if="ch.kind === 'GUESTBOOK'" size="small" type="warning" style="margin-left: 6px">留言</el-tag><el-tag v-else-if="ch.kind === 'PRIVACY_POLICY'" size="small" type="success" style="margin-left: 6px">隐私政策</el-tag><el-tag v-else-if="ch.kind === 'USER_AGREEMENT'" size="small" type="success" style="margin-left: 6px">用户协议</el-tag><el-tag v-else-if="ch.kind === 'FOOTER'" size="small" type="info" style="margin-left: 6px">页脚</el-tag></span>
                 <span class="cms-title">{{ ch.title }}</span>
                 <span class="cms-slug">{{ ch.slug }}</span>
                 <el-switch :model-value="ch.published" @change="togglePublish(ch)" />
@@ -702,10 +702,12 @@ async function clearCache() {
           <el-input v-model.number="pageDialog.navOrder" placeholder="数字越小越靠前" />
         </el-form-item>
         <el-form-item label="页面类型">
-          <el-select v-model="pageDialog.kind" style="width: 200px">
+          <el-select v-model="pageDialog.kind" style="width: 220px">
             <el-option label="内容页（富文本）" value="CONTENT" />
             <el-option label="在线留言（表单+邮件）" value="GUESTBOOK" />
             <el-option label="页脚（官网底部自定义内容）" value="FOOTER" />
+            <el-option label="隐私政策（注册/付款必勾，每类仅一个）" value="PRIVACY_POLICY" />
+            <el-option label="用户协议（注册/付款必勾，每类仅一个）" value="USER_AGREEMENT" />
           </el-select>
         </el-form-item>
         <el-form-item v-if="pageDialog.kind === 'GUESTBOOK'" label="接收邮箱">
