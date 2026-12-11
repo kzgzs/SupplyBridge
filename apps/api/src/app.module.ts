@@ -32,6 +32,7 @@ import { OpenApiModule } from './openapi/openapi.module';
 import { PlatformModule } from './platform/platform.module';
 import { SiteModule } from './site/site.module';
 import { CustomChannelModule } from './channels/custom-channel.module';
+import { CollectionModule } from './collection/collection.module';
 import { FailClosedThrottlerGuard } from './throttle/fail-closed-throttler.guard';
 import { RedisThrottlerStorage } from './throttle/redis-throttler.storage';
 import { THROTTLER_POLICIES } from './throttle/throttle.policies';
@@ -75,6 +76,7 @@ import { THROTTLER_POLICIES } from './throttle/throttle.policies';
     PlatformModule,
     SiteModule,
     CustomChannelModule,
+    CollectionModule,
   ],
   providers: [
     {

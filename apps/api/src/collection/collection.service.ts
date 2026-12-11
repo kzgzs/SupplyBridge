@@ -1,0 +1,135 @@
+// SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { TaobaoParser } from './taobao-parser';
+import type { ParsedProduct } from './taobao-parser';
+
+@Injectable()
+export class CollectionService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly parser: TaobaoParser,
+  ) {}
+
+  /** 解析链接并落库（幂等：同租户同链接复用）。 */
+  async collect(tenantId: string, url: string) {
+    const normalized = url.trim();
+    const existing = await this.prisma.collectedProduct.findUnique({
+      where: { tenantId_sourceUrl: { tenantId, sourceUrl: normalized } },
+      include: { skus: true },
+    });
+    if (existing) return this.toDto(existing);
+
+    const parsed = await this.parser.parse(normalized);
+    return this.persist(tenantId, normalized, parsed);
+  }
+
+  private async persist(tenantId: string, sourceUrl: string, parsed: ParsedProduct) {
+    const product = await this.prisma.collectedProduct.create({
+      data: {
+        tenantId,
+        source: parsed.source,
+        sourceUrl,
+        externalId: parsed.externalId,
+        title: parsed.title,
+        description: parsed.description,
+        imageUrls: parsed.imageUrls as unknown as Prisma.InputJsonValue,
+        status: 'READY',
+        skus: {
+          create: parsed.skus.map((s) => ({
+            name: s.name,
+            imageUrl: s.imageUrl,
+            sourcePrice: new Prisma.Decimal(Number(s.sourcePrice) || 0),
+            retailPrice: new Prisma.Decimal(Number(s.sourcePrice) || 0),
+            stock: s.stock,
+          })),
+        },
+      },
+      include: { skus: true },
+    });
+    return this.toDto(product);
+  }
+
+  list(tenantId: string) {
+    return this.prisma.collectedProduct.findMany({
+      where: { tenantId },
+      include: { skus: true },
+      orderBy: { createdAt: 'desc' },
+    }).then((rows) => rows.map((r) => this.toDto(r)));
+  }
+
+  async get(tenantId: string, id: string) {
+    const row = await this.prisma.collectedProduct.findFirst({
+      where: { id, tenantId },
+      include: { skus: true },
+    });
+    if (!row) throw new NotFoundException('采集商品不存在');
+    return this.toDto(row);
+  }
+
+  /** 租户改价：更新 SKU 零售价（成本价保留）。 */
+  async updateRetailPrice(tenantId: string, skuId: string, retailPrice: number) {
+    if (!Number.isFinite(retailPrice) || retailPrice < 0) {
+      throw new BadRequestException('零售价必须为非负数字');
+    }
+    const sku = await this.prisma.collectedSku.findFirst({
+      where: { id: skuId, product: { tenantId } },
+    });
+    if (!sku) throw new NotFoundException('SKU 不存在');
+    await this.prisma.collectedSku.update({
+      where: { id: skuId },
+      data: { retailPrice: new Prisma.Decimal(retailPrice) },
+    });
+    return this.get(tenantId, sku.productId);
+  }
+
+  async remove(tenantId: string, id: string) {
+    await this.prisma.collectedProduct.deleteMany({ where: { id, tenantId } });
+    return { success: true };
+  }
+
+  private toDto(row: {
+    id: string;
+    source: string;
+    sourceUrl: string;
+    externalId: string | null;
+    title: string;
+    description: string | null;
+    imageUrls: unknown;
+    status: string;
+    error: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    skus: Array<{
+      id: string;
+      name: string;
+      imageUrl: string | null;
+      sourcePrice: Prisma.Decimal;
+      retailPrice: Prisma.Decimal;
+      stock: number;
+    }>;
+  }) {
+    return {
+      id: row.id,
+      source: row.source,
+      sourceUrl: row.sourceUrl,
+      externalId: row.externalId,
+      title: row.title,
+      description: row.description,
+      imageUrls: Array.isArray(row.imageUrls) ? row.imageUrls : [],
+      status: row.status,
+      error: row.error,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      skus: row.skus.map((s) => ({
+        id: s.id,
+        name: s.name,
+        imageUrl: s.imageUrl,
+        sourcePrice: s.sourcePrice.toString(),
+        retailPrice: s.retailPrice.toString(),
+        stock: s.stock,
+      })),
+    };
+  }
+}

@@ -33,6 +33,7 @@ require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-retry-queue.
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-order-sync.php';
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-sku-sync.php';
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-shipment-service.php';
+require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-product-service.php';
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-webhook-endpoint.php';
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-admin-page.php';
 require_once SUPPLYBRIDGE_PLUGIN_DIR . 'includes/class-supplybridge-plugin.php';
