@@ -74,4 +74,21 @@ export const integrationsApi = {
     http.put(`/integrations/1688/suppliers/${supplierId}/default-account`, { integrationAccountId }),
   getBindingOptions: () => http.get<BindingOptions>('/integrations/1688/binding-options'),
   listAllStoreBindings: () => http.get<StoreBindingList>('/integrations/1688/store-bindings'),
+  // 第五十一阶段：手动凭据 + 远程验证 + 真实采购开关
+  createManualAccount: (payload: {
+    label: string;
+    appKey: string;
+    appSecret: string;
+    accessToken: string;
+    refreshToken?: string;
+    storeId?: string;
+  }) => http.post<IntegrationAccount>('/integrations/1688/accounts/manual', payload),
+  verifyAccount: (id: string, offerId: string) =>
+    http.post<{ checkedAt: string; offerId: string; title: string }>(`/integrations/1688/${id}/verify`, { offerId }),
+  setLiveProcurement: (supplierId: string, payload: { enabled: boolean; accountId: string; offerId?: string }) =>
+    http.put(`/integrations/1688/suppliers/${supplierId}/live-procurement`, payload),
+  getLiveProcurement: (supplierId: string) =>
+    http.get<{ supplierId: string; liveProcurementEnabled: boolean; accountId: string | null; verifiedOfferId: string | null }>(
+      `/integrations/1688/suppliers/${supplierId}/live-procurement`,
+    ),
 };

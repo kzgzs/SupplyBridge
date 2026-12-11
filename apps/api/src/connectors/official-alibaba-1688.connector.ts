@@ -27,10 +27,11 @@ export interface Official1688Credentials {
   gateway?: string;
 }
 
-/** 纯函数：_aop_signature。urlPath 形如 /openapi/param2/1/system/currentTime/123456。 */
+/** 纯函数：_aop_signature。官方签名因子从 param2 开始，不包含 /openapi/ 前缀。 */
 export function signAopRequest(urlPath: string, params: Record<string, string>, appSecret: string): string {
+  const signaturePath = urlPath.replace(/^\/openapi\//, '');
   const sorted = Object.keys(params).sort().map((k) => `${k}${params[k]}`).join('');
-  return createHmac('sha1', appSecret).update(urlPath + sorted).digest('hex').toUpperCase();
+  return createHmac('sha1', appSecret).update(signaturePath + sorted).digest('hex').toUpperCase();
 }
 
 export function buildAopUrlPath(namespace: string, apiName: string, appKey: string): string {

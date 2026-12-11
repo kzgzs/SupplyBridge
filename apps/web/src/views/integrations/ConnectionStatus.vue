@@ -5,12 +5,16 @@ import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { integrationsApi, type GateStatus, type IntegrationAccount } from '../../api/integrations';
 import { growthApi } from '../../api/growth';
+import { useAuthStore } from '../../stores/auth';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
 import HelpTip from '../../components/HelpTip.vue';
 import {
   accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
   hasEncryptedCredentials, liveProcurementLabel,
 } from './connection-status.display';
+
+const auth = useAuthStore();
+const canManageManual = computed(() => auth.activeMembership?.role === 'MERCHANT_ADMIN');
 
 const activeTab = ref('alibaba');
 
@@ -124,6 +128,122 @@ async function importCustom() {
 }
 
 onMounted(loadCustom);
+
+// ── 1688 手动凭据 + 真实采购开关 ─────────────────────
+const manualDialogVisible = ref(false);
+const savingManual = ref(false);
+const verifyingId = ref<string | null>(null);
+const manualForm = ref({ label: '', appKey: '', appSecret: '', accessToken: '', refreshToken: '' });
+const verifyOfferId = ref<Record<string, string>>({});
+const liveProcurement = ref<{ supplierId: string; liveProcurementEnabled: boolean; accountId: string | null; verifiedOfferId: string | null } | null>(null);
+const liveSupplierId = ref('');
+const liveOfferId = ref('');
+const togglingLive = ref(false);
+const suppliers = ref<{ id: string; name: string; code: string; status: string; defaultAccountId: string | null }[]>([]);
+
+async function loadLiveProcurement() {
+  try {
+    const opts = await integrationsApi.getBindingOptions();
+    suppliers.value = opts.data.suppliers;
+  } catch {
+    suppliers.value = [];
+  }
+}
+
+function openManualDialog() {
+  manualForm.value = { label: '', appKey: '', appSecret: '', accessToken: '', refreshToken: '' };
+  manualDialogVisible.value = true;
+}
+
+async function saveManualAccount() {
+  const f = manualForm.value;
+  if (!f.label.trim() || !f.appKey.trim() || !f.appSecret.trim() || !f.accessToken.trim()) {
+    ElMessage.warning('请填写账号名称、AppKey、AppSecret 和 accessToken');
+    return;
+  }
+  savingManual.value = true;
+  try {
+    await integrationsApi.createManualAccount({
+      label: f.label.trim(),
+      appKey: f.appKey.trim(),
+      appSecret: f.appSecret.trim(),
+      accessToken: f.accessToken.trim(),
+      ...(f.refreshToken.trim() ? { refreshToken: f.refreshToken.trim() } : {}),
+    });
+    ElMessage.success('1688 账号已保存（凭据加密入库，不回显）');
+    manualDialogVisible.value = false;
+    await load();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    savingManual.value = false;
+  }
+}
+
+async function verifyAccount(account: IntegrationAccount) {
+  const offerId = (verifyOfferId.value[account.id] ?? '').trim();
+  if (!offerId || !/^\d{5,25}$/.test(offerId)) {
+    ElMessage.warning('请填写要验证的 1688 商品 ID（纯数字）');
+    return;
+  }
+  verifyingId.value = account.id;
+  try {
+    const r = await integrationsApi.verifyAccount(account.id, offerId);
+    ElMessage.success(`验证通过：${r.data.title}`);
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    verifyingId.value = null;
+  }
+}
+
+async function loadLive() {
+  if (!liveSupplierId.value) {
+    liveProcurement.value = null;
+    return;
+  }
+  try {
+    const r = await integrationsApi.getLiveProcurement(liveSupplierId.value);
+    liveProcurement.value = r.data;
+  } catch {
+    liveProcurement.value = null;
+  }
+}
+
+async function toggleLive() {
+  if (!liveSupplierId.value) {
+    ElMessage.warning('请先选择供应商');
+    return;
+  }
+  const enabled = !(liveProcurement.value?.liveProcurementEnabled ?? false);
+  if (enabled) {
+    if (!liveProcurement.value?.accountId) {
+      ElMessage.warning('请先为该供应商配置默认 1688 账号（下方账号绑定管理）');
+      return;
+    }
+    const offerId = liveOfferId.value.trim();
+    if (!offerId || !/^\d{5,25}$/.test(offerId)) {
+      ElMessage.warning('开启真实采购前需通过商品验证，请填写要验证的 1688 商品 ID（纯数字）');
+      return;
+    }
+  }
+  togglingLive.value = true;
+  try {
+    await integrationsApi.setLiveProcurement(liveSupplierId.value, {
+      enabled,
+      accountId: liveProcurement.value?.accountId ?? '',
+      ...(enabled ? { offerId: liveOfferId.value.trim() } : {}),
+    });
+    ElMessage.success(enabled ? '真实采购已开启（已验证商品）' : '真实采购已关闭');
+    await loadLive();
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : String(e));
+  } finally {
+    togglingLive.value = false;
+  }
+}
+
+onMounted(loadLiveProcurement);
 </script>
 
 <template>
@@ -217,6 +337,63 @@ webhook_secret  = 控制台生成（推单签名密钥）</pre>
       <el-empty v-if="!loading && safeAccounts.length === 0" description="暂无 OAuth 授权账号，可继续使用商家手动连接模式" />
     </el-card>
 
+    <el-card shadow="never" style="margin-top: 16px">
+      <template #header>
+        <el-space>
+          <span>手动凭据与真实采购（自用入驻，无需 OAuth）</span>
+          <el-button size="small" type="primary" :disabled="!canManageManual" @click="openManualDialog">录入 1688 应用凭据</el-button>
+        </el-space>
+      </template>
+      <el-alert
+        title="在 1688 开放平台创建自用应用拿到 AppKey / AppSecret，授权拿到 accessToken，填进来保存（加密入库、绝不回显）。保存后对账号做一次商品验证，再按供应商开启真实采购。默认关闭，未验证不能开启。"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+      />
+
+      <h4 style="margin: 8px 0">账号远程验证</h4>
+      <el-table :data="safeAccounts" border size="small">
+        <el-table-column prop="maskedLabel" label="账号" min-width="200">
+          <template #default="{ row }">{{ row.maskedLabel ?? `1688 账号 ${row.id.slice(0, 8)}` }}</template>
+        </el-table-column>
+        <el-table-column label="验证商品 ID" min-width="220">
+          <template #default="{ row }">
+            <el-input v-model="verifyOfferId[row.id]" placeholder="例如 6112645321（纯数字）" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="140">
+          <template #default="{ row }">
+            <el-button size="small" type="success" :loading="verifyingId === row.id" @click="verifyAccount(row)">验证</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty v-if="safeAccounts.length === 0" description="暂无账号，先录入凭据或走 OAuth 授权" :image-size="60" />
+
+      <el-divider />
+
+      <h4 style="margin: 8px 0">真实采购开关（按供应商）</h4>
+      <el-form label-width="120px" style="max-width: 720px">
+        <el-form-item label="供应商">
+          <el-select v-model="liveSupplierId" placeholder="选择供应商" style="width: 100%" @change="loadLive">
+            <el-option v-for="s in suppliers" :key="s.id" :label="`${s.name}（${s.code}）`" :value="s.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="liveSupplierId" label="当前状态">
+          <el-tag :type="liveProcurement?.liveProcurementEnabled ? 'success' : 'info'">
+            {{ liveProcurement?.liveProcurementEnabled ? '真实采购已开启' : '真实采购已关闭（默认）' }}
+          </el-tag>
+        </el-form-item>
+        <el-form-item v-if="liveSupplierId && !liveProcurement?.liveProcurementEnabled" label="验证商品 ID">
+          <el-input v-model="liveOfferId" placeholder="开启前需验证一个真实商品（纯数字）" style="width: 320px" />
+        </el-form-item>
+        <el-form-item v-if="liveSupplierId">
+          <el-button type="primary" :loading="togglingLive" @click="toggleLive">
+            {{ liveProcurement?.liveProcurementEnabled ? '关闭真实采购' : '验证并开启真实采购' }}
+          </el-button>
+        </el-form-item>
+      </el-form>
+    </el-card>
+
     <AlibabaBindingManager />
       </el-tab-pane>
 
@@ -262,5 +439,35 @@ GET  /api/v1/orders/by-key/{key}/shipment    → { "carrier", "trackingNumber", 
         </el-card>
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog v-model="manualDialogVisible" title="录入 1688 应用凭据" width="560px" :close-on-click-modal="false">
+      <el-alert
+        title="在 open.1688.com 开放平台创建自用应用获取 AppKey/AppSecret，再授权获取 accessToken。凭据加密入库，保存后绝不回显。"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 12px"
+      />
+      <el-form label-width="120px" @submit.prevent>
+        <el-form-item label="账号名称" required>
+          <el-input v-model="manualForm.label" placeholder="例如：主采购账号" />
+        </el-form-item>
+        <el-form-item label="AppKey" required>
+          <el-input v-model="manualForm.appKey" placeholder="开放平台应用的 AppKey" />
+        </el-form-item>
+        <el-form-item label="AppSecret" required>
+          <el-input v-model="manualForm.appSecret" type="password" show-password placeholder="开放平台应用的 AppSecret" />
+        </el-form-item>
+        <el-form-item label="accessToken" required>
+          <el-input v-model="manualForm.accessToken" type="password" show-password placeholder="授权后获取的 accessToken" />
+        </el-form-item>
+        <el-form-item label="refreshToken">
+          <el-input v-model="manualForm.refreshToken" type="password" show-password placeholder="选填，有则填可自动续期" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="manualDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingManual" @click="saveManualAccount">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

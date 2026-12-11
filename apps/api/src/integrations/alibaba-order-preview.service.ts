@@ -21,11 +21,13 @@ import { MockAlibaba1688OrderPreviewClient } from './mock-alibaba-order-preview.
 import type { AlibabaOrderPreviewClient } from './alibaba-order-preview.types';
 import { AlibabaPurchaseModeDto, CreateAlibabaOrderPreviewDto } from './order-preview-dto';
 import { AlibabaAccountRouter, type AlibabaAccountRoute } from './alibaba-account-router.service';
+import { AlibabaOfficialClient } from './alibaba-official.client';
 
 interface SupplierAlibabaSettings {
   accountId?: unknown;
   allowedModes?: unknown;
   fulfillmentPolicy?: unknown;
+  liveProcurementEnabled?: unknown;
 }
 
 const PREVIEW_TTL_MS = 5 * 60_000;
@@ -40,6 +42,7 @@ export class AlibabaOrderPreviewService {
     private readonly accountRouter: AlibabaAccountRouter,
     @Optional() private readonly catalogClient?: AlibabaCatalogClient,
     @Optional() private readonly previewClient?: AlibabaOrderPreviewClient,
+    @Optional() private readonly officialClient?: AlibabaOfficialClient,
   ) {}
 
   private catalog(): AlibabaCatalogClient {
@@ -229,7 +232,12 @@ export class AlibabaOrderPreviewService {
   async preview(user: AccessTokenPayload, dto: CreateAlibabaOrderPreviewDto) {
     const { mapping, route, alibabaSettings } = await this.assertContext(user, dto);
     const offerId = mapping.supplierProduct.externalProductId;
-    const offer = await this.catalog().getOffer({ offerId });
+    // 第五十一阶段：真实采购开关开启且账号已解析时，用官方客户端走真实 1688 接口；
+    // 否则保持 MOCK 链路（默认关闭，绝不静默切换到真实建单）。
+    const live = alibabaSettings.liveProcurementEnabled === true && this.officialClient;
+    const offer = live
+      ? (await this.officialClient!.getOffer(route.account, offerId)) as unknown as AlibabaOfferDetail
+      : await this.catalog().getOffer({ offerId });
     const spec = offer.skus.find((item) => item.specId === mapping.externalSpecId);
     if (!spec) {
       return this.saveRecord({
@@ -257,7 +265,9 @@ export class AlibabaOrderPreviewService {
     }
 
     const remoteRequest = this.buildRemoteRequest(user, dto, offer, spec);
-    const result = await this.previewer().previewOrder(remoteRequest);
+    const result = live
+      ? await this.officialClient!.previewOrder(route.account, remoteRequest)
+      : await this.previewer().previewOrder(remoteRequest);
     if (!result.success || !result.unitPrice || !result.totalAmount) {
       return this.saveRecord({
         user,

@@ -17,6 +17,10 @@ export interface AlibabaOAuthClient {
 
 export interface StoredOAuthCredentials {
   appKey: string;
+  /** 手动录入账号随密文保存；环境级 OAuth 账号可省略并从服务端环境读取。 */
+  appSecret?: string;
+  authType?: 'MANUAL' | 'OAUTH';
+  label?: string;
   aliId?: string;
   resourceOwner?: string;
   memberId?: string;

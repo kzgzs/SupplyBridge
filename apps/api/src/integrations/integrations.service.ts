@@ -7,6 +7,7 @@ import { RedisService } from '../redis/redis.service';
 import { CredentialCryptoService } from './credential-crypto.service';
 import { Alibaba1688OAuthClient } from './alibaba-oauth.client';
 import { AlibabaOAuthProtocolError } from './alibaba-oauth.client';
+import { AlibabaOfficialClient } from './alibaba-official.client';
 import type { AlibabaOAuthClient, AlibabaTokenSet, StoredOAuthCredentials } from './alibaba-oauth.types';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import type { UpsertSupplierStoreBindingDto } from './dto';
@@ -25,7 +26,12 @@ export class IntegrationsService {
     private readonly redis: RedisService,
     private readonly crypto: CredentialCryptoService,
     @Optional() private readonly injectedClient?: AlibabaOAuthClient,
+    @Optional() private readonly officialClient?: AlibabaOfficialClient,
   ) {}
+
+  private official(): AlibabaOfficialClient {
+    return this.officialClient ?? new AlibabaOfficialClient(this.crypto);
+  }
 
   private client(): AlibabaOAuthClient {
     if (this.injectedClient) return this.injectedClient;
@@ -516,5 +522,126 @@ export class IntegrationsService {
       });
       return { supplierId: supplier.id, settings: updated.settings };
     });
+  }
+
+  // ===== 第五十一阶段：1688 手动凭据（自用入驻）+ 远程验证 + 按商店真实采购开关 =====
+
+  /**
+   * 手动录入商家自己的 1688 应用凭据（AppKey/AppSecret/accessToken）。
+   * 加密入库、绝不明文回显；authType=MANUAL 标记区别于 OAuth 账号。
+   * 可选绑定到商店（storeId），不绑则为租户级账号。
+   */
+  async createManualAccount(user: AccessTokenPayload, dto: {
+    label: string;
+    appKey: string;
+    appSecret: string;
+    accessToken: string;
+    refreshToken?: string;
+    storeId?: string;
+  }) {
+    if (dto.storeId) {
+      await this.assertStoreOwned(user, dto.storeId);
+    }
+    const credentials: StoredOAuthCredentials = {
+      appKey: dto.appKey,
+      appSecret: dto.appSecret,
+      authType: 'MANUAL',
+      label: dto.label,
+      accessToken: dto.accessToken,
+      refreshToken: dto.refreshToken,
+      obtainedAt: new Date().toISOString(),
+    };
+    const account = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.integrationAccount.create({
+        data: {
+          tenantId: user.tenantId,
+          provider: 'ALIBABA_1688',
+          storeId: dto.storeId ?? null,
+          sharedAcrossStores: dto.storeId ? false : true,
+          encryptedCredentials: this.crypto.encrypt(JSON.stringify(credentials)),
+          status: IntegrationStatus.ACTIVE,
+          expiresAt: null,
+        },
+      });
+      await this.audit(tx, user, 'integration.1688.manual_account_created', created.id, {
+        label: dto.label,
+        storeId: dto.storeId ?? null,
+        authType: 'MANUAL',
+      });
+      return created;
+    });
+    const { encryptedCredentials: _encrypted, ...safe } = account;
+    return { ...safe, isExpired: false };
+  }
+
+  /**
+   * 远程验证手动账号：用官方商品详情接口拉取一个真实 offerId，
+   * 成功即证明 AppKey/AppSecret/accessToken 有效且具备解决方案权限。
+   */
+  async testAccount(user: AccessTokenPayload, id: string, offerId: string) {
+    const account = await this.getOwnedAccount(user, id);
+    const result = await this.official().test(account, offerId);
+    return { accountId: account.id, ...result };
+  }
+
+  /**
+   * 真实采购开关：写 supplier.settings.alibaba1688.liveProcurementEnabled。
+   * 开启时强制先通过一次真实商品接口验证（提供 offerId），否则拒绝开启；
+   * 关闭无需验证。开关按供应商 + 账号作用域生效，执行期由 AlibabaAccountRouter 校验账号。
+   */
+  async setLiveProcurement(user: AccessTokenPayload, supplierId: string, dto: {
+    enabled: boolean;
+    accountId: string;
+    offerId?: string;
+  }) {
+    const supplier = await this.getOwnedSupplier(user, supplierId);
+    const account = await this.getActiveAccountForBinding(user, dto.accountId);
+    if (dto.enabled) {
+      if (!dto.offerId) {
+        throw new BadRequestException('开启真实采购前必须先通过一次真实商品接口验证，请填写商品 ID');
+      }
+      await this.official().test(account, dto.offerId);
+    }
+    const currentSettings = (supplier.settings ?? {}) as Prisma.JsonObject;
+    const alibaba1688 = {
+      ...((currentSettings.alibaba1688 as Prisma.JsonObject | undefined) ?? {}),
+    } as Prisma.JsonObject;
+    if (dto.enabled) {
+      alibaba1688.liveProcurementEnabled = true;
+      alibaba1688.accountId = account.id;
+      alibaba1688.verifiedOfferId = dto.offerId;
+      alibaba1688.verifiedAt = new Date().toISOString();
+    } else {
+      alibaba1688.liveProcurementEnabled = false;
+      delete alibaba1688.verifiedOfferId;
+      delete alibaba1688.verifiedAt;
+    }
+    const nextSettings: Prisma.JsonObject = { ...currentSettings, alibaba1688 };
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.supplier.update({
+        where: { id: supplier.id },
+        data: { settings: nextSettings },
+      });
+      await this.audit(tx, user, 'integration.1688.live_procurement_updated', supplier.id, {
+        supplierId: supplier.id,
+        enabled: dto.enabled,
+        integrationAccountId: account.id,
+        verifiedOfferId: dto.enabled ? dto.offerId : null,
+      });
+      return { supplierId: supplier.id, liveProcurementEnabled: dto.enabled, settings: updated.settings };
+    });
+  }
+
+  /** 读取供应商当前真实采购开关状态（供前端门禁展示）。 */
+  async getLiveProcurementStatus(user: AccessTokenPayload, supplierId: string) {
+    const supplier = await this.getOwnedSupplier(user, supplierId);
+    const settings = (supplier.settings ?? {}) as { alibaba1688?: { liveProcurementEnabled?: unknown; accountId?: unknown; verifiedOfferId?: unknown } };
+    const alibaba = settings.alibaba1688 ?? {};
+    return {
+      supplierId: supplier.id,
+      liveProcurementEnabled: alibaba.liveProcurementEnabled === true,
+      accountId: typeof alibaba.accountId === 'string' ? alibaba.accountId : null,
+      verifiedOfferId: typeof alibaba.verifiedOfferId === 'string' ? alibaba.verifiedOfferId : null,
+    };
   }
 }

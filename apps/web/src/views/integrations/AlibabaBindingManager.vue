@@ -52,7 +52,7 @@ onMounted(load);
       style="margin-bottom: 8px"
     />
     <el-alert
-      title="真实 1688 采购在双端保持禁用；本页只管理账号绑定关系，绑定成功不代表真实采购能力已验证。"
+      title="本页管理账号绑定关系。真实采购需在上方「手动凭据与真实采购」卡片中录入官方凭据、通过商品验证后按供应商开启，默认关闭。"
       type="warning"
       :closable="false"
       style="margin-bottom: 16px"
