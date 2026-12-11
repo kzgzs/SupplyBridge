@@ -7,8 +7,11 @@ import type { AccessTokenPayload } from '../auth/auth.types';
 import { IntegrationsService } from './integrations.service';
 import {
   AlibabaOAuthCallbackQuery,
+  CreateManualAlibabaAccountDto,
+  SetLiveProcurementDto,
   SetSupplierDefaultAccountDto,
   StartAlibabaOAuthDto,
+  TestAlibabaAccountDto,
   UpdateSharedScopeDto,
   UpsertSupplierStoreBindingDto,
 } from './dto';
@@ -116,5 +119,47 @@ export class IntegrationsController {
     @Body() dto: SetSupplierDefaultAccountDto,
   ) {
     return this.integrations.setSupplierDefaultAccount(user, supplierId, dto.integrationAccountId ?? null);
+  }
+
+  /** 第五十一阶段：手动录入商家自己的 1688 应用凭据（自用入驻，无需 OAuth）。 */
+  @Post('accounts/manual')
+  @Roles('MERCHANT_ADMIN')
+  createManualAccount(
+    @CurrentUser() user: AccessTokenPayload,
+    @Body() dto: CreateManualAlibabaAccountDto,
+  ) {
+    return this.integrations.createManualAccount(user, dto);
+  }
+
+  /** 第五十一阶段：远程验证手动账号（真实商品详情接口）。 */
+  @Post(':id/verify')
+  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  verifyAccount(
+    @CurrentUser() user: AccessTokenPayload,
+    @Param('id') id: string,
+    @Body() dto: TestAlibabaAccountDto,
+  ) {
+    return this.integrations.testAccount(user, id, dto.offerId);
+  }
+
+  /** 第五十一阶段：按供应商开启/关闭真实采购（开启前强制远程验证）。 */
+  @Put('suppliers/:supplierId/live-procurement')
+  @Roles('MERCHANT_ADMIN')
+  setLiveProcurement(
+    @CurrentUser() user: AccessTokenPayload,
+    @Param('supplierId') supplierId: string,
+    @Body() dto: SetLiveProcurementDto,
+  ) {
+    return this.integrations.setLiveProcurement(user, supplierId, dto);
+  }
+
+  /** 第五十一阶段：读取供应商真实采购开关状态。 */
+  @Get('suppliers/:supplierId/live-procurement')
+  @Roles('MERCHANT_ADMIN', 'MERCHANT_STAFF')
+  getLiveProcurement(
+    @CurrentUser() user: AccessTokenPayload,
+    @Param('supplierId') supplierId: string,
+  ) {
+    return this.integrations.getLiveProcurementStatus(user, supplierId);
   }
 }

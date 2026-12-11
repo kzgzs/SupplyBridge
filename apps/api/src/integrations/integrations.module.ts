@@ -6,6 +6,7 @@ import { AlibabaOrderPreviewController } from './alibaba-order-preview.controlle
 import { AlibabaOrderPreviewService } from './alibaba-order-preview.service';
 import { AlibabaAccountRouter } from './alibaba-account-router.service';
 import { CredentialCryptoService } from './credential-crypto.service';
+import { AlibabaOfficialClient } from './alibaba-official.client';
 import { IntegrationsController } from './integrations.controller';
 import { IntegrationsService } from './integrations.service';
 import { MockAlibaba1688CatalogClient } from './mock-alibaba-catalog.client';
@@ -16,12 +17,13 @@ import { MockAlibaba1688OrderPreviewClient } from './mock-alibaba-order-preview.
   providers: [
     CredentialCryptoService,
     IntegrationsService,
+    AlibabaOfficialClient,
     AlibabaAccountRouter,
     MockAlibaba1688CatalogClient,
     MockAlibaba1688OrderPreviewClient,
     AlibabaCatalogService,
     AlibabaOrderPreviewService,
   ],
-  exports: [AlibabaAccountRouter],
+  exports: [AlibabaAccountRouter, AlibabaOfficialClient],
 })
 export class IntegrationsModule {}

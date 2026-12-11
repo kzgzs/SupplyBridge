@@ -25,13 +25,16 @@ import { MockAlibaba1688ProcurementClient } from './mock-alibaba-procurement.cli
 import {
   AlibabaAccountRouteException,
   AlibabaAccountRouter,
+  type AlibabaAccountRoute,
 } from './alibaba-account-router.service';
 import type { FenxiaoQualificationState } from '../connectors/connector-sdk';
 import type {
   AlibabaProcurementClient,
   AlibabaPurchaseCreateRequest,
+  AlibabaPurchaseCreateResult,
   AlibabaPurchaseVerificationResult,
 } from './alibaba-procurement.types';
+import { AlibabaOfficialClient } from './alibaba-official.client';
 
 type PreviewSnapshot = {
   supplierId: string;
@@ -77,6 +80,7 @@ export class AlibabaProcurementService {
     private readonly reservations: InventoryReservationService,
     @Optional() private readonly injectedClient?: AlibabaProcurementClient,
     @Optional() private readonly accountRouter?: AlibabaAccountRouter,
+    @Optional() private readonly officialClient?: AlibabaOfficialClient,
   ) {}
 
   private client(): AlibabaProcurementClient {
@@ -336,7 +340,7 @@ export class AlibabaProcurementService {
         await this.scheduleRetry(task, waitUntil, '等待外部订单状态传播后核实');
         return { status: 'WAITING_VERIFICATION' };
       }
-      const checked = await this.client().findOrderByOutOrderId({ outOrderId });
+      const checked = await this.verifyForTask(task, attempt, outOrderId);
       if (checked.status === 'FOUND') {
         if (!checked.orderId) throw new BadRequestException('外部订单缺少订单号，需人工核实');
         return this.finalizeCreated(task, attempt, { ...checked, orderId: checked.orderId! });
@@ -392,9 +396,10 @@ export class AlibabaProcurementService {
     }
     // 第四十四阶段：链路 A 同样只承认冻结快照。生产环境注入路由器后执行确定性校验，
     // 账号撤销/过期、商店作用域变化或历史空快照一律失败关闭，不临时补选账号。
+    let routedAccount: AlibabaAccountRoute | null = null;
     if (this.accountRouter) {
       try {
-        await this.accountRouter.verifySnapshot({
+        routedAccount = await this.accountRouter.verifySnapshot({
           tenantId: task.tenantId,
           integrationAccountId: attempt.integrationAccountId,
           routedStoreId: attempt.routedStoreId,
@@ -408,6 +413,12 @@ export class AlibabaProcurementService {
         }
         throw error;
       }
+    }
+    // 第五十一阶段：真实采购开关开启且账号已解析时，用官方客户端走真实 1688 建单；
+    // 否则保持 MOCK 链路（默认关闭，绝不静默切换到真实建单）。
+    const live = await this.isLiveProcurement(task.tenantId, po.supplierId);
+    if (live && (!this.officialClient || !routedAccount)) {
+      throw new BadRequestException('供应商已开启真实采购，但官方 1688 客户端或账号未就绪，已阻止建单');
     }
     if (attempt.mode === AlibabaPurchaseMode.FENXIAO) {
       const qualification = this.readFenxiaoQualification(snapshot.resultSnapshot as unknown);
@@ -441,8 +452,12 @@ export class AlibabaProcurementService {
     };
     await this.markCreateStarted(task);
     try {
-      const result = await this.client().createOrder(request);
-      const verification = await this.client().findOrderByOutOrderId({ outOrderId: attempt.outOrderId });
+      const result = live
+        ? await this.createOfficial(routedAccount!, request)
+        : await this.client().createOrder(request);
+      const verification = live
+        ? await this.verifyOfficial(routedAccount!, attempt.outOrderId)
+        : await this.client().findOrderByOutOrderId({ outOrderId: attempt.outOrderId });
       if (verification.status !== 'FOUND') {
         const code = verification.status === 'UNREADABLE' ? 'UNREADABLE' : 'POST_CREATE_VERIFICATION';
         await this.manualReview(task, attempt, code, verification.message ?? `建单返回成功但核实状态为 ${verification.status}`);
@@ -493,6 +508,69 @@ export class AlibabaProcurementService {
   /** 外部采购调用前的最后一道执行权门禁：版本、令牌、过期时间、租户全部匹配才放行。 */
   private async markCreateStarted(task: OutboxTask) {
     await this.updateTaskWithLease(task, { externalCallStartedAt: new Date() });
+  }
+
+  /** 读取供应商真实采购开关（settings.alibaba1688.liveProcurementEnabled）。 */
+  private async isLiveProcurement(tenantId: string, supplierId: string): Promise<boolean> {
+    const supplier = await this.prisma.supplier.findFirst({ where: { id: supplierId, tenantId } });
+    if (!supplier) return false;
+    const settings = (supplier.settings ?? {}) as { alibaba1688?: { liveProcurementEnabled?: unknown } };
+    return settings.alibaba1688?.liveProcurementEnabled === true;
+  }
+
+  /** 真实链路建单：官方客户端 createOrder，适配返回结构为 AlibabaPurchaseCreateResult。 */
+  private async createOfficial(route: AlibabaAccountRoute, request: AlibabaPurchaseCreateRequest): Promise<AlibabaPurchaseCreateResult> {
+    const record = await this.officialClient!.createOrder(route.account, {
+      outOrderId: request.outOrderId,
+      mode: request.mode,
+      address: request.address,
+      items: [{ offerId: request.offerId, specId: request.specId, quantity: request.quantity }],
+    });
+    return {
+      outOrderId: request.outOrderId,
+      orderId: record.supplierOrderNumber,
+      status: 'RECEIVED',
+      paymentStatus: 'UNPAID',
+      source: 'OFFICIAL_1688',
+      createdAt: record.createdAt,
+      raw: record as unknown as Record<string, unknown>,
+    };
+  }
+
+  /** 真实链路按外部订单号核实：官方客户端 getOrder，适配返回结构为 AlibabaPurchaseVerificationResult。 */
+  private async verifyOfficial(route: AlibabaAccountRoute, outOrderId: string): Promise<AlibabaPurchaseVerificationResult> {
+    const record = await this.officialClient!.getOrder(route.account, { outOrderId });
+    if (!record) {
+      return { outOrderId, status: 'NOT_FOUND', source: 'OFFICIAL_1688', checkedAt: new Date().toISOString() };
+    }
+    return {
+      outOrderId,
+      status: 'FOUND',
+      orderId: record.supplierOrderNumber,
+      externalStatus: mapOfficialStatusToExternal(record.status),
+      paymentStatus: 'UNPAID',
+      source: 'OFFICIAL_1688',
+      checkedAt: new Date().toISOString(),
+      raw: record as unknown as Record<string, unknown>,
+    };
+  }
+
+  /** 核实任务：真实模式走官方客户端，否则走 mock。 */
+  private async verifyForTask(
+    task: OutboxTask,
+    attempt: { integrationAccountId: string | null; routedStoreId: string | null },
+    outOrderId: string,
+  ): Promise<AlibabaPurchaseVerificationResult> {
+    const live = await this.isLiveProcurement(task.tenantId, (await this.prisma.purchaseOrder.findUniqueOrThrow({ where: { id: String((task.payload as Prisma.JsonObject).purchaseOrderId) } })).supplierId);
+    if (live && this.accountRouter && this.officialClient) {
+      const route = await this.accountRouter.verifySnapshot({
+        tenantId: task.tenantId,
+        integrationAccountId: attempt.integrationAccountId,
+        routedStoreId: attempt.routedStoreId,
+      });
+      return this.verifyOfficial(route, outOrderId);
+    }
+    return this.client().findOrderByOutOrderId({ outOrderId });
   }
 
   /**
@@ -633,3 +711,12 @@ export class AlibabaProcurementService {
 }
 
 class BadRequestLike extends Error {}
+
+function mapOfficialStatusToExternal(status: string): AlibabaPurchaseVerificationResult['externalStatus'] {
+  const v = status.toLowerCase();
+  if (v.includes('cancel') || v.includes('close')) return 'CANCELLED';
+  if (v.includes('reject') || v.includes('refund')) return 'REJECTED';
+  if (v.includes('ship') || v.includes('send')) return 'SHIPPED';
+  if (v.includes('accept')) return 'ACCEPTED';
+  return 'RECEIVED';
+}
