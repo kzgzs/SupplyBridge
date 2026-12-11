@@ -31,6 +31,9 @@ const adminSandbox = ref<boolean | null>(null);
 const editing = ref<AdminProvider | null>(null);
 const editForm = reactive<{ enabled: boolean; config: Record<string, string> }>({ enabled: true, config: {} });
 const savingConfig = ref(false);
+/** 凭据掩码：默认圆点，点进输入框显示真值，离开恢复圆点（不影响保存的值）。 */
+const revealed = ref<Record<string, boolean>>({});
+const jsapiParams = ref<Record<string, string> | null>(null);
 
 async function load() {
   const r = await growthApi.paymentProviders();
@@ -54,6 +57,7 @@ function openEdit(row: AdminProvider) {
   editing.value = row;
   editForm.enabled = row.enabled;
   editForm.config = {};
+  revealed.value = {};
   for (const f of row.fields) editForm.config[f.key] = row.config?.[f.key] ?? '';
 }
 
@@ -90,8 +94,9 @@ async function charge() {
   try {
     const r = await growthApi.createCharge(form.value);
     payUrl.value = r.payUrl;
+    jsapiParams.value = r.jsapi ?? null;
     lastOutTradeNo.value = r.outTradeNo;
-    ElMessage.success(r.sandbox ? '沙箱订单已创建，可点「模拟支付成功」演示' : '支付已创建，请打开支付链接完成付款');
+    ElMessage.success(r.sandbox ? '沙箱订单已创建，可点「模拟支付成功」演示' : r.jsapi ? '微信 JSAPI 预下单成功，把下方参数交给微信内前端调起支付' : '支付已创建，请打开支付链接完成付款');
     await load();
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e));
@@ -139,7 +144,7 @@ onMounted(async () => {
       <p>1. 超管在「网关配置」里填各渠道商户凭据（微信/支付宝/Stripe/PayPal/Payoneer），保存即生效，凭据加密存储。</p>
       <p>2. 没配凭据时：开着沙箱就能演示整个付款流程（点「模拟支付成功」）；关掉沙箱则拒绝收款，不会伪造成功。</p>
       <p>3. 租户在「订阅计费」页选套餐直接付款，付款成功后系统自动开通/续费，不用找超管手动开。</p>
-      <p>4. 真实回调需要公网 HTTPS 域名；微信/支付宝的证书签名需商户凭据联调（系统会如实提示，不假装成功）。</p>
+      <p>4. 真实回调需要公网 HTTPS 域名；凭据配齐保存后自动走真实扣款与验签，无需额外联调；没配齐才走沙箱演示或拒绝收款。</p>
     </HelpTip>
 
     <el-tabs v-model="activeTab" type="border-card">
@@ -215,6 +220,7 @@ onMounted(async () => {
             <el-form-item><el-button type="primary" :loading="charging" @click="charge">创建支付</el-button></el-form-item>
           </el-form>
           <el-alert v-if="payUrl" type="info" :closable="false" title="支付链接" :description="payUrl" />
+          <el-alert v-if="jsapiParams" type="success" :closable="false" style="margin-top: 8px" title="微信 JSAPI 调起参数（公众号/小程序前端用）" :description="JSON.stringify(jsapiParams)" />
           <el-button v-if="payUrl.startsWith('sandbox://')" type="success" style="margin-top: 8px" :loading="confirming" @click="sandboxConfirm">
             模拟支付成功（沙箱演示）
           </el-button>
@@ -251,11 +257,22 @@ onMounted(async () => {
             <el-switch v-model="editForm.enabled" />
           </el-form-item>
           <el-form-item v-for="f in editing.fields" :key="f.key" :label="f.label">
-            <el-input v-if="isPem(f.key)" v-model="editForm.config[f.key]" type="textarea" :rows="4" placeholder="粘贴 PEM / 密钥内容，保存后回显" />
-            <el-input v-else v-model="editForm.config[f.key]" type="password" show-password placeholder="已保存的值会回显（点眼睛查看），可直接修改；清空后保存=保留原值" />
+            <el-input
+              v-if="isPem(f.key)" v-model="editForm.config[f.key]" type="textarea" :rows="4"
+              :class="{ masked: !revealed[f.key] }" placeholder="粘贴 PEM / 密钥内容；默认圆点掩码，点进去显示真值"
+              @focus="revealed[f.key] = true" @blur="revealed[f.key] = false"
+            />
+            <el-input
+              v-else v-model="editForm.config[f.key]" :type="revealed[f.key] ? 'text' : 'password'"
+              placeholder="已保存的值会回显（圆点掩码，点进去显示真值）；清空后保存=保留原值"
+              @focus="revealed[f.key] = true" @blur="revealed[f.key] = false"
+            />
           </el-form-item>
         </el-form>
-        <p class="hint">凭据加密存储；重新打开会回显已保存的值（密钥点眼睛查看），清空后保存=保留原值。微信/支付宝真实扣款还需商户证书联调，沙箱可先演示流程。</p>
+        <p class="hint">
+          凭据加密存储；输入框默认圆点掩码，鼠标点进去显示真值、离开恢复圆点，不影响保存与支付。
+          {{ editing.live ? '该渠道已配齐真实凭据：保存后租户付款直接真实扣款、回调自动验签到账，无需联调。' : '该渠道尚未配齐真实凭据：开沙箱可演示流程；配齐保存后自动切换真实收款。' }}
+        </p>
       </template>
       <template #footer>
         <el-button @click="editing = null">取消</el-button>
@@ -268,4 +285,5 @@ onMounted(async () => {
 <style scoped>
 .mt { margin-top: 12px; }
 .hint { color: #6b7280; font-size: 12px; margin-left: 8px; }
+.masked :deep(textarea) { -webkit-text-security: disc; }
 </style>

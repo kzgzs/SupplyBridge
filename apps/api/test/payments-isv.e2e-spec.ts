@@ -62,6 +62,14 @@ describe('支付网关', () => {
     const c = await payments.createCharge(ids.tenantId, { provider: 'ALIPAY', purpose: 'order', amount: 10 });
     await expect(payments.handleWebhook('ALIPAY', '{}', 'bad-signature', { outTradeNo: c.outTradeNo, status: 'paid' })).rejects.toBeInstanceOf(ForbiddenException);
   });
+  it('沙箱微信支付：模拟回调成功不被 V3 密文解析拦截', async () => {
+    const c = await payments.createCharge(ids.tenantId, { provider: 'WECHAT_PAY', purpose: 'order', amount: 10 });
+    expect(c.sandbox).toBe(true);
+    const r = await payments.sandboxConfirm(ids.tenantId, c.outTradeNo);
+    expect(r.status).toBe('PAID');
+    const tx = await prisma.paymentTransaction.findUnique({ where: { outTradeNo: c.outTradeNo } });
+    expect(tx!.status).toBe('PAID');
+  });
   it('Payoneer 结账拒绝 + 未开沙箱失败关闭', async () => {
     await expect(payments.createCharge(ids.tenantId, { provider: 'PAYONEER', purpose: 'order', amount: 10 })).rejects.toBeInstanceOf(BadRequestException);
     process.env.PAYMENTS_SANDBOX = '0';

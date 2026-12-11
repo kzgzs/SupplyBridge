@@ -38,8 +38,8 @@ export class PaymentsController {
   @Post('webhook/:provider')
   webhook(@Param('provider') provider: string, @Req() req: { rawBody?: Buffer; body: unknown; headers: Record<string, string | undefined> }) {
     const raw = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body ?? {});
-    const sig = req.headers['stripe-signature'] ?? req.headers['x-sb-signature'];
-    return this.payments.handleWebhook(provider, raw, sig, (req.body ?? {}) as { outTradeNo?: string; status?: string; providerTradeNo?: string });
+    const sig = req.headers['stripe-signature'] ?? req.headers['wechatpay-signature'] ?? req.headers['x-sb-signature'];
+    return this.payments.handleWebhook(provider, raw, sig, (req.body ?? {}) as { outTradeNo?: string; status?: string; providerTradeNo?: string }, req.headers);
   }
 
   @Roles('MERCHANT_ADMIN')
