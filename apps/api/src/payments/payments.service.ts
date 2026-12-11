@@ -45,7 +45,9 @@ const PROVIDER_LABELS: Record<ProviderCode, string> = {
 };
 
 /** 各渠道在后台可填写的凭据字段（加密入库；超管配置页回显已保存值）。 */
-const CONFIG_FIELDS: Record<ProviderCode, Array<{ key: string; label: string }>> = {
+/** autoPath：前端按当前访问域名自动拼出默认值填入输入框（如回调地址）；hint：输入框下方提示。 */
+export interface PaymentConfigField { key: string; label: string; hint?: string; autoPath?: string }
+const CONFIG_FIELDS: Record<ProviderCode, PaymentConfigField[]> = {
   WECHAT_PAY: [
     { key: 'mchId', label: '商户号 mchId' },
     { key: 'apiV3Key', label: 'APIv3 密钥' },
@@ -53,13 +55,13 @@ const CONFIG_FIELDS: Record<ProviderCode, Array<{ key: string; label: string }>>
     { key: 'privateKeyPem', label: '商户私钥 PEM（apiclient_key.pem 内容）' },
     { key: 'serialNo', label: '商户证书序列号' },
     { key: 'platformCert', label: '微信支付平台证书/公钥 PEM（回调验签用）' },
-    { key: 'notifyUrl', label: '回调地址（https://你的域名/api/v1/payments/webhook/WECHAT_PAY）' },
+    { key: 'notifyUrl', label: '回调地址', hint: '格式：https://你的域名/api/v1/payments/webhook/WECHAT_PAY，已按当前访问域名自动填写；必须是公网 HTTPS 地址，可修改。', autoPath: '/api/v1/payments/webhook/WECHAT_PAY' },
   ],
   ALIPAY: [
     { key: 'appId', label: '应用 AppID' },
     { key: 'privateKey', label: '应用私钥' },
     { key: 'alipayPublicKey', label: '支付宝公钥' },
-    { key: 'notifyUrl', label: '回调地址（https://你的域名/api/v1/payments/webhook/ALIPAY）' },
+    { key: 'notifyUrl', label: '回调地址', hint: '格式：https://你的域名/api/v1/payments/webhook/ALIPAY，已按当前访问域名自动填写；必须是公网 HTTPS 地址，可修改。', autoPath: '/api/v1/payments/webhook/ALIPAY' },
   ],
   STRIPE: [
     { key: 'secretKey', label: 'Secret Key（sk_…）' },
