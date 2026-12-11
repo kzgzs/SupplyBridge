@@ -44,38 +44,39 @@ const PROVIDER_LABELS: Record<ProviderCode, string> = {
   PAYONEER: 'Payoneer（派安盈，收款/提现）',
 };
 
-/** 各渠道在后台可填写的凭据字段（加密入库；超管配置页回显已保存值）。 */
-/** autoPath：前端按当前访问域名自动拼出默认值填入输入框（如回调地址）；hint：输入框下方提示。 */
-export interface PaymentConfigField { key: string; label: string; hint?: string; autoPath?: string }
+/** 各渠道在后台可填写的凭据字段（加密入库；超管配置页回显已保存值）。
+ *  约定：label 保持简短不换行，补充说明放 hint（输入框下方提示）；
+ *  autoPath=按当前访问域名拼路径自动填入（如回调地址）；autoValue=固定默认值自动填入（如接口地址）。 */
+export interface PaymentConfigField { key: string; label: string; hint?: string; autoPath?: string; autoValue?: string }
 const CONFIG_FIELDS: Record<ProviderCode, PaymentConfigField[]> = {
   WECHAT_PAY: [
-    { key: 'mchId', label: '商户号 mchId' },
-    { key: 'apiV3Key', label: 'APIv3 密钥' },
-    { key: 'appId', label: 'AppID（公众号/小程序/移动应用）' },
-    { key: 'privateKeyPem', label: '商户私钥 PEM（apiclient_key.pem 内容）' },
-    { key: 'serialNo', label: '商户证书序列号' },
-    { key: 'platformCert', label: '微信支付平台证书/公钥 PEM（回调验签用）' },
+    { key: 'mchId', label: '商户号', hint: '微信支付商户号 mchId，pay.weixin.qq.com 商户平台查看' },
+    { key: 'apiV3Key', label: 'APIv3 密钥', hint: '32 位 APIv3 密钥，商户平台「API 安全」中设置' },
+    { key: 'appId', label: 'AppID', hint: '公众号 / 小程序 / 移动应用的 AppID' },
+    { key: 'privateKeyPem', label: '商户私钥', hint: 'apiclient_key.pem 的完整 PEM 内容，支持多行粘贴' },
+    { key: 'serialNo', label: '证书序列号', hint: '商户 API 证书序列号，商户平台「API 证书」查看' },
+    { key: 'platformCert', label: '平台证书', hint: '微信支付平台证书/公钥的完整 PEM 内容（回调验签用）' },
     { key: 'notifyUrl', label: '回调地址', hint: '格式：https://你的域名/api/v1/payments/webhook/WECHAT_PAY，已按当前访问域名自动填写；必须是公网 HTTPS 地址，可修改。', autoPath: '/api/v1/payments/webhook/WECHAT_PAY' },
   ],
   ALIPAY: [
-    { key: 'appId', label: '应用 AppID' },
-    { key: 'privateKey', label: '应用私钥' },
-    { key: 'alipayPublicKey', label: '支付宝公钥' },
+    { key: 'appId', label: '应用 AppID', hint: '支付宝开放平台创建应用后获得' },
+    { key: 'privateKey', label: '应用私钥', hint: '开放平台「应用私钥」，单行粘贴' },
+    { key: 'alipayPublicKey', label: '支付宝公钥', hint: '开放平台「支付宝公钥」（不是应用公钥）' },
     { key: 'notifyUrl', label: '回调地址', hint: '格式：https://你的域名/api/v1/payments/webhook/ALIPAY，已按当前访问域名自动填写；必须是公网 HTTPS 地址，可修改。', autoPath: '/api/v1/payments/webhook/ALIPAY' },
   ],
   STRIPE: [
-    { key: 'secretKey', label: 'Secret Key（sk_…）' },
-    { key: 'webhookSecret', label: 'Webhook Secret（whsec_…）' },
+    { key: 'secretKey', label: 'Secret Key', hint: 'sk_ 开头，dashboard.stripe.com → Developers → API keys 获取' },
+    { key: 'webhookSecret', label: 'Webhook Secret', hint: 'whsec_ 开头，Webhook 端点的签名密钥；回调地址 https://你的域名/api/v1/payments/webhook/STRIPE' },
   ],
   PAYPAL: [
-    { key: 'clientId', label: 'Client ID' },
-    { key: 'clientSecret', label: 'Client Secret' },
-    { key: 'webhookId', label: 'Webhook ID（回调验签用）' },
-    { key: 'baseUrl', label: '接口地址（沙箱 https://api-m.sandbox.paypal.com）' },
+    { key: 'clientId', label: 'Client ID', hint: 'developer.paypal.com 创建应用获得' },
+    { key: 'clientSecret', label: 'Client Secret', hint: '与 Client ID 配套的应用密钥' },
+    { key: 'webhookId', label: 'Webhook ID', hint: '回调验签用；回调地址 https://你的域名/api/v1/payments/webhook/PAYPAL' },
+    { key: 'baseUrl', label: '接口地址', hint: '已按默认填入正式地址 https://api-m.paypal.com；沙箱/测试改填 https://api-m.sandbox.paypal.com', autoValue: 'https://api-m.paypal.com' },
   ],
   PAYONEER: [
-    { key: 'programId', label: 'Program ID' },
-    { key: 'apiToken', label: 'API Token' },
+    { key: 'programId', label: 'Program ID', hint: 'Payoneer 合作伙伴计划 ID' },
+    { key: 'apiToken', label: 'API Token', hint: 'Payoneer 后台生成的访问令牌' },
   ],
 };
 

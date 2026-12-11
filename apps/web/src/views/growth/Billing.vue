@@ -6,6 +6,7 @@ import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import { useLegalPages } from '../../composables/useLegalPages';
 import HelpTip from '../../components/HelpTip.vue';
+import WeChatPayQr from '../../components/WeChatPayQr.vue';
 
 const auth = useAuthStore();
 const { legalPages, hasLegal } = useLegalPages();
@@ -114,7 +115,7 @@ async function purchase() {
     } else if (r.sandbox) {
       ElMessage.success('沙箱订单已创建，点下方「模拟支付成功」即可演示开通');
     } else {
-      ElMessage.success('支付已创建，请打开支付链接完成付款，成功后自动开通');
+      ElMessage.success('支付已创建，成功后自动开通');
     }
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e));
@@ -182,7 +183,8 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
         </el-form-item>
       </el-form>
       <template v-if="buyResult && !buyResult.free">
-        <el-alert v-if="buyResult.payUrl" type="info" :closable="false" title="支付链接" :description="buyResult.payUrl" />
+        <WeChatPayQr v-if="buyResult.payUrl?.startsWith('weixin://')" :text="buyResult.payUrl" />
+        <el-alert v-else-if="buyResult.payUrl" type="info" :closable="false" title="支付链接" :description="buyResult.payUrl" />
         <el-button v-if="buyResult.sandbox" type="success" style="margin-top: 8px" :loading="confirming" @click="confirmSandbox">
           模拟支付成功（沙箱演示）
         </el-button>

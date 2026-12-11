@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus';
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import HelpTip from '../../components/HelpTip.vue';
+import WeChatPayQr from '../../components/WeChatPayQr.vue';
 
 const auth = useAuthStore();
 const isPlatform = computed(() => auth.activeMembership?.role === 'PLATFORM_ADMIN');
@@ -23,7 +24,7 @@ const confirming = ref(false);
 // 超管：网关配置
 interface AdminProvider {
   provider: string; label: string; enabled: boolean; live: boolean; chargeSupported: boolean; fromDb: boolean;
-  fields: Array<{ key: string; label: string; hint?: string; autoPath?: string }>;
+  fields: Array<{ key: string; label: string; hint?: string; autoPath?: string; autoValue?: string }>;
   config?: Record<string, string>;
 }
 const adminProviders = ref<AdminProvider[]>([]);
@@ -50,8 +51,8 @@ async function loadAdmin() {
 }
 
 /** 按路径提示完整地址格式 */
-function pathPlaceholder(path?: string) {
-  return path ? `https://你的域名${path}` : '';
+function pathPlaceholder(f: { autoPath?: string; autoValue?: string }) {
+  return f.autoPath ? `https://你的域名${f.autoPath}` : f.autoValue || '';
 }
 /** PEM/密钥类字段用多行文本框 */
 function isPem(key: string) {
@@ -64,8 +65,8 @@ function openEdit(row: AdminProvider) {
   revealed.value = {};
   for (const f of row.fields) {
     const saved = row.config?.[f.key] ?? '';
-    // 回调地址这类带路径的字段：未保存过时按当前访问域名自动填好，超管确认后随保存写入
-    editForm.config[f.key] = saved || (f.autoPath ? `${window.location.origin}${f.autoPath}` : '');
+    // 未保存过时给默认值：autoPath 按当前访问域名拼完整地址（回调地址），autoValue 填固定默认值（接口地址）
+    editForm.config[f.key] = saved || (f.autoPath ? `${window.location.origin}${f.autoPath}` : '') || f.autoValue || '';
   }
 }
 
@@ -75,11 +76,11 @@ function cancelEdit() {
   revealed.value = {};
 }
 
-/** 保存前校验：带路径提示的字段（回调地址）必须是可以访问的完整网址 */
+/** 保存前校验：回调地址/接口地址这类字段必须是可以访问的完整网址 */
 function validateEditForm(): boolean {
   if (!editing.value) return false;
   for (const f of editing.value.fields) {
-    if (!f.autoPath) continue;
+    if (!f.autoPath && !f.autoValue) continue;
     const v = (editForm.config[f.key] ?? '').trim();
     if (!v) continue;
     let ok = false;
@@ -133,7 +134,7 @@ async function charge() {
     payUrl.value = r.payUrl;
     jsapiParams.value = r.jsapi ?? null;
     lastOutTradeNo.value = r.outTradeNo;
-    ElMessage.success(r.sandbox ? '沙箱订单已创建，可点「模拟支付成功」演示' : r.jsapi ? '微信 JSAPI 预下单成功，把下方参数交给微信内前端调起支付' : '支付已创建，请打开支付链接完成付款');
+    ElMessage.success(r.sandbox ? '沙箱订单已创建，可点「模拟支付成功」演示' : r.jsapi ? '微信 JSAPI 预下单成功，把下方参数交给微信内前端调起支付' : r.payUrl?.startsWith('weixin://') ? '微信扫码订单已创建，请用微信「扫一扫」扫下方二维码付款' : '支付已创建，请打开支付链接完成付款');
     await load();
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : String(e));
@@ -256,7 +257,8 @@ onMounted(async () => {
             <el-form-item label="币种"><el-input v-model="form.currency" style="width: 80px" /></el-form-item>
             <el-form-item><el-button type="primary" :loading="charging" @click="charge">创建支付</el-button></el-form-item>
           </el-form>
-          <el-alert v-if="payUrl" type="info" :closable="false" title="支付链接" :description="payUrl" />
+          <WeChatPayQr v-if="payUrl.startsWith('weixin://')" :text="payUrl" />
+          <el-alert v-else-if="payUrl" type="info" :closable="false" title="支付链接" :description="payUrl" />
           <el-alert v-if="jsapiParams" type="success" :closable="false" style="margin-top: 8px" title="微信 JSAPI 调起参数（公众号/小程序前端用）" :description="JSON.stringify(jsapiParams)" />
           <el-button v-if="payUrl.startsWith('sandbox://')" type="success" style="margin-top: 8px" :loading="confirming" @click="sandboxConfirm">
             模拟支付成功（沙箱演示）
@@ -305,8 +307,8 @@ onMounted(async () => {
             />
             <template v-else>
               <el-input
-                v-if="f.autoPath" v-model="editForm.config[f.key]" clearable
-                :placeholder="pathPlaceholder(f.autoPath)"
+                v-if="f.autoPath || f.autoValue" v-model="editForm.config[f.key]" clearable
+                :placeholder="pathPlaceholder(f)"
               />
               <el-input
                 v-else v-model="editForm.config[f.key]" :type="revealed[f.key] ? 'text' : 'password'"
