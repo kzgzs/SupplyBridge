@@ -50,6 +50,25 @@ watch(() => route.hash, scrollToHash);
         <p class="hint">api_key 和 webhook_secret 相当于钥匙，别发给无关的人；泄露了去「安全风控」一键轮换。</p>
       </el-card>
 
+      <el-card id="wp-plugin" shadow="never" class="sec">
+        <template #header>第一步（WordPress 商城专用）：SupplyBridge 插件的安装与使用</template>
+        <ol>
+          <li><b>拿插件包</b>：向站长要 <code>woocommerce-supplybridge.zip</code> 这个文件（商城是 WordPress + WooCommerce 的才需要装，其他平台跳过本节）。</li>
+          <li><b>安装</b>：进你商城的 WP 后台 →「插件」→「安装插件」→「上传插件」→ 选中 zip 文件 →「现在安装」→「启用」。要求 WordPress ≥ 6.0、已启用 WooCommerce 插件。</li>
+          <li><b>填参数</b>：WP 后台左侧菜单「WooCommerce」→「SupplyBridge」，把第一步创建商店时拿到的 5 个参数填进去。每个输入框<b>下方都有灰字提示</b>写清了去哪拿、长什么样，照着填即可；填完点「保存设置」。</li>
+          <li><b>验证连通</b>：点「连接测试」，出现绿色「连接测试成功」就接通了。</li>
+          <li><b>上传商品</b>：点「同步 SKU 目录」，把商城在售商品传到平台，再回平台「商品映射」把商品一一配对。</li>
+          <li><b>日常使用</b>：
+            <ul>
+              <li>「自动推单」保持勾选：顾客付款后订单自动推给平台去采购，不用人管。</li>
+              <li>订单推送失败时：页面上方有「最近连接日志」，看 error 行的失败原因；改好后到「手动重新推送订单」填订单 ID 补推（订单 ID 在 WooCommerce → 订单 列表第一列，#1024 就填 1024）。</li>
+              <li>密钥安全：api_key / webhook_secret 泄露了到平台「安全风控」页一键轮换，再把新值回插件设置页重新保存。</li>
+            </ul>
+          </li>
+        </ol>
+        <p class="hint">插件设置页顶部的「打开 SupplyBridge 控制台」链接就是平台登录地址；填好 SaaS 地址后才会显示。</p>
+      </el-card>
+
       <el-card id="alibaba" shadow="never" class="sec">
         <template #header>第二步：连通 1688（约 15 分钟，需要你自己的 1688 账号）</template>
         <ol>
@@ -179,6 +198,7 @@ docker compose -f deploy/compose.production.yml up -d --build</pre>
       <el-card id="store" shadow="never" class="sec">
         <template #header>五、超管自己的生意：商城 + 1688 / 自定义渠道</template>
         <p>和租户完全一样：「商城与连接」建商店拿 5 项参数填进 WP 插件 → 1688 账号绑定填自己的 AppKey/AppSecret（自用入驻，不需要 ISV 资质）→ 商品映射 → 自动推单。</p>
+        <p><b>发给租户</b>：仓库 <code>plugins/woocommerce-supplybridge.zip</code> 就是给 WordPress 商城上传用的插件包，发给租户即可；安装、填参数、手动重推、看日志的完整步骤已写在租户版教程「第一步（WordPress 商城专用）」一节，WP 插件设置页每个输入框下方也有同样的大白话提示。</p>
         <p>你自己的供应链网站想让租户接入：按「商城与连接 → 自定义供应链渠道」页顶部列出的 8 个标准接口实现（ping / 商品列表 / 商品详情 / 库存 / 下单 / 查单 / 取消 / 物流），给租户发地址和 Token 即可。租户导入商品、做映射后，订单自动推到你网站。</p>
       </el-card>
 
