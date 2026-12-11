@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "SupplyBridge 单链接铺货采集",
+  "version": "1.0.0",
+  "description": "在淘宝/天猫商品页一键采集商品标题、图片、SKU 与价格，回传到 SupplyBridge 后台，实现单链接铺货。",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["https://*.taobao.com/*", "https://*.tmall.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SupplyBridge 采集"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.taobao.com/item*", "https://*.tmall.com/item*", "https://detail.tmall.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
