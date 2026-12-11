@@ -23,7 +23,7 @@ const confirming = ref(false);
 // 超管：网关配置
 interface AdminProvider {
   provider: string; label: string; enabled: boolean; live: boolean; chargeSupported: boolean; fromDb: boolean;
-  fields: Array<{ key: string; label: string }>;
+  fields: Array<{ key: string; label: string; hint?: string; autoPath?: string }>;
   config?: Record<string, string>;
 }
 const adminProviders = ref<AdminProvider[]>([]);
@@ -49,6 +49,10 @@ async function loadAdmin() {
   adminSandbox.value = r.sandbox;
 }
 
+/** 按路径提示完整地址格式 */
+function pathPlaceholder(path?: string) {
+  return path ? `https://你的域名${path}` : '';
+}
 /** PEM/密钥类字段用多行文本框 */
 function isPem(key: string) {
   return /pem|privateKey|publicKey|cert/i.test(key);
@@ -58,11 +62,44 @@ function openEdit(row: AdminProvider) {
   editForm.enabled = row.enabled;
   editForm.config = {};
   revealed.value = {};
-  for (const f of row.fields) editForm.config[f.key] = row.config?.[f.key] ?? '';
+  for (const f of row.fields) {
+    const saved = row.config?.[f.key] ?? '';
+    // 回调地址这类带路径的字段：未保存过时按当前访问域名自动填好，超管确认后随保存写入
+    editForm.config[f.key] = saved || (f.autoPath ? `${window.location.origin}${f.autoPath}` : '');
+  }
+}
+
+/** 取消 / 右上角 X：丢弃未保存的修改并关闭 */
+function cancelEdit() {
+  editing.value = null;
+  revealed.value = {};
+}
+
+/** 保存前校验：带路径提示的字段（回调地址）必须是可以访问的完整网址 */
+function validateEditForm(): boolean {
+  if (!editing.value) return false;
+  for (const f of editing.value.fields) {
+    if (!f.autoPath) continue;
+    const v = (editForm.config[f.key] ?? '').trim();
+    if (!v) continue;
+    let ok = false;
+    try {
+      const u = new URL(v);
+      ok = u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      ElMessage.warning(`「${f.label}」不是完整的网址，请按提示填写，例如 https://你的域名${f.autoPath}`);
+      return false;
+    }
+  }
+  return true;
 }
 
 async function saveConfig() {
   if (!editing.value) return;
+  if (!validateEditForm()) return;
   savingConfig.value = true;
   try {
     const config: Record<string, string> = {};
@@ -250,7 +287,11 @@ onMounted(async () => {
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog :model-value="editing !== null" :title="`配置 ${editing?.label ?? ''}`" width="560px" @closed="editing = null">
+    <el-dialog
+      :model-value="editing !== null" :title="`配置 ${editing?.label ?? ''}`" width="560px"
+      :close-on-click-modal="false" :close-on-press-escape="false"
+      @update:model-value="(v: boolean) => { if (!v) cancelEdit(); }" @closed="cancelEdit"
+    >
       <template v-if="editing">
         <el-form label-width="180px">
           <el-form-item label="启用该渠道">
@@ -262,11 +303,18 @@ onMounted(async () => {
               :class="{ masked: !revealed[f.key] }" placeholder="粘贴 PEM / 密钥内容；默认圆点掩码，点进去显示真值"
               @focus="revealed[f.key] = true" @blur="revealed[f.key] = false"
             />
-            <el-input
-              v-else v-model="editForm.config[f.key]" :type="revealed[f.key] ? 'text' : 'password'"
-              placeholder="已保存的值会回显（圆点掩码，点进去显示真值）；清空后保存=保留原值"
-              @focus="revealed[f.key] = true" @blur="revealed[f.key] = false"
-            />
+            <template v-else>
+              <el-input
+                v-if="f.autoPath" v-model="editForm.config[f.key]" clearable
+                :placeholder="pathPlaceholder(f.autoPath)"
+              />
+              <el-input
+                v-else v-model="editForm.config[f.key]" :type="revealed[f.key] ? 'text' : 'password'"
+                placeholder="已保存的值会回显（圆点掩码，点进去显示真值）；清空后保存=保留原值"
+                @focus="revealed[f.key] = true" @blur="revealed[f.key] = false"
+              />
+            </template>
+            <div v-if="f.hint" class="field-hint">{{ f.hint }}</div>
           </el-form-item>
         </el-form>
         <p class="hint">
@@ -275,7 +323,7 @@ onMounted(async () => {
         </p>
       </template>
       <template #footer>
-        <el-button @click="editing = null">取消</el-button>
+        <el-button @click="cancelEdit">取消</el-button>
         <el-button type="primary" :loading="savingConfig" @click="saveConfig">保存</el-button>
       </template>
     </el-dialog>
@@ -286,4 +334,5 @@ onMounted(async () => {
 .mt { margin-top: 12px; }
 .hint { color: #6b7280; font-size: 12px; margin-left: 8px; }
 .masked :deep(textarea) { -webkit-text-security: disc; }
+.field-hint { width: 100%; margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); }
 </style>
