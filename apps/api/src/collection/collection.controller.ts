@@ -5,7 +5,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AccessTokenPayload } from '../auth/auth.types';
 import { CollectionService } from './collection.service';
 import { PublishService } from './publish.service';
-import { CollectProductDto, PublishCollectedProductDto } from './collection.dto';
+import { CollectProductDto, ImportCollectedProductDto, PublishCollectedProductDto } from './collection.dto';
 
 @Controller('collection')
 @Roles('PLATFORM_ADMIN', 'MERCHANT_ADMIN', 'MERCHANT_STAFF')
@@ -18,6 +18,11 @@ export class CollectionController {
   @Post('collect')
   collect(@CurrentUser() user: AccessTokenPayload, @Body() dto: CollectProductDto) {
     return this.collection.collect(user.tenantId, dto.url);
+  }
+
+  @Post('import')
+  importProduct(@CurrentUser() user: AccessTokenPayload, @Body() dto: ImportCollectedProductDto) {
+    return this.collection.importProduct(user.tenantId, dto);
   }
 
   @Get()

@@ -25,6 +25,40 @@ export class CollectionService {
     return this.persist(tenantId, normalized, parsed);
   }
 
+  /** 接收浏览器插件回传的已解析商品数据并落库（幂等）。 */
+  async importProduct(tenantId: string, dto: {
+    source: 'TAOBAO' | 'TMALL';
+    sourceUrl: string;
+    externalId?: string;
+    title: string;
+    description?: string;
+    imageUrls: string[];
+    skus: Array<{ name: string; imageUrl?: string; sourcePrice: string; stock?: number }>;
+  }) {
+    const normalized = dto.sourceUrl.trim();
+    const existing = await this.prisma.collectedProduct.findUnique({
+      where: { tenantId_sourceUrl: { tenantId, sourceUrl: normalized } },
+      include: { skus: true },
+    });
+    if (existing) return this.toDto(existing);
+
+    if (!dto.skus?.length) throw new BadRequestException('未采集到 SKU 数据');
+
+    return this.persist(tenantId, normalized, {
+      source: dto.source,
+      externalId: dto.externalId,
+      title: dto.title,
+      description: dto.description,
+      imageUrls: dto.imageUrls ?? [],
+      skus: dto.skus.map((s) => ({
+        name: s.name,
+        imageUrl: s.imageUrl,
+        sourcePrice: s.sourcePrice,
+        stock: s.stock ?? 0,
+      })),
+    });
+  }
+
   private async persist(tenantId: string, sourceUrl: string, parsed: ParsedProduct) {
     const product = await this.prisma.collectedProduct.create({
       data: {

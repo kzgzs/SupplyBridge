@@ -1,0 +1,77 @@
+// SupplyBridge (c) 2026 www.djkz.top | 开发者: 微信 XTZDDJ / QQ 248197309 / admin@djkz.top
+// background service worker：接收 popup 的采集指令，注入脚本到当前页提取数据，回传 SupplyBridge。
+
+const DEFAULT_API_BASE = 'https://sb.djkz.top';
+
+/** 读取用户配置的 API 地址。 */
+async function getApiBase() {
+  const { apiBase } = await chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE });
+  return apiBase || DEFAULT_API_BASE;
+}
+
+/** 读取用户保存的登录 token。 */
+async function getToken() {
+  const { token } = await chrome.storage.local.get({ token: '' });
+  return token || '';
+}
+
+/** 在活动标签页执行提取。 */
+async function extractFromActiveTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) throw new Error('未找到活动标签页');
+
+  const result = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: () => {
+      const fn = window.__supplybridgeCollect__;
+      if (typeof fn !== 'function') return { ok: false, error: '采集脚本未就绪，请刷新商品页后重试' };
+      return { ok: true, data: fn() };
+    },
+  });
+
+  const r = result && result[0] && result[0].result;
+  if (!r || !r.ok) throw new Error(r?.error || '提取失败');
+  return r.data;
+}
+
+/** 回传数据到 SupplyBridge。 */
+async function postToApi(payload) {
+  const apiBase = await getApiBase();
+  const token = await getToken();
+  const url = `${apiBase.replace(/\/$/, '')}/api/v1/collection/import`;
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: token ? `Bearer ${token}` : '',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg =
+      (body && (body.message || body.error)) ||
+      `回传失败（HTTP ${res.status}）`;
+    throw new Error(msg);
+  }
+  return body;
+}
+
+// 监听 popup 发来的采集指令
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message && message.type === 'SUPPLYBRIDGE_COLLECT') {
+    (async () => {
+      try {
+        const payload = await extractFromActiveTab();
+        const result = await postToApi(payload);
+        sendResponse({ ok: true, data: result, payload });
+      } catch (err) {
+        sendResponse({ ok: false, error: err?.message || '采集失败' });
+      }
+    })();
+    return true; // 异步响应
+  }
+  return false;
+});

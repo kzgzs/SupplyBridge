@@ -14,6 +14,9 @@ const stores = ref<{ id: string; name: string; status: string }[]>([]);
 const publishingId = ref<string | null>(null);
 const publishStoreId = ref<Record<string, string>>({});
 
+// 浏览器插件要回传的后端地址：优先取当前环境配置，本地用 13000。
+const apiBase = import.meta.env.VITE_API_BASE_URL || window.location.origin;
+
 async function loadList() {
   loading.value = true;
   try {
@@ -102,12 +105,25 @@ onMounted(() => {
 <template>
   <div>
     <HelpTip title="淘宝/天猫商品采集（铺货）" anchor="collection">
-      <p>粘贴淘宝或天猫商品链接，系统解析出标题、图片、SKU 与价格，预览后一键发布到你的 WooCommerce 商城，或其它自定义商城。</p>
-      <p>采集只做「单个链接解析」，不提供全网关键词批量抓取（规避平台风控与合规风险）。发布后你在商城侧自行改价。</p>
+      <p>通过浏览器插件在淘宝/天猫商品页一键采集标题、图片、SKU 与价格，回传到本系统后预览、改价、一键发布到你的 WooCommerce 商城或其它自定义商城。</p>
+      <p>采集只做「单个链接」解析，不提供全网关键词批量抓取（规避平台风控与合规风险）。发布后你在商城侧自行改价。</p>
     </HelpTip>
 
     <el-card shadow="never" style="margin-top: 12px">
-      <template #header>采集新商品</template>
+      <template #header>浏览器插件采集（推荐）</template>
+      <div style="font-size: 13px; color: var(--sb-body); line-height: 1.8">
+        <p>由于淘宝/天猫对服务器直连有反爬风控，单链接采集需通过浏览器插件完成：</p>
+        <ol style="padding-left: 20px; margin: 8px 0">
+          <li>安装浏览器扩展（Chrome/Edge），见项目 <code>apps/browser-extension</code> 目录的 README。</li>
+          <li>在扩展里填后端地址（<code>{{ apiBase }}</code>）和登录 Token。</li>
+          <li>打开淘宝/天猫商品页，点扩展图标「一键采集」。</li>
+          <li>采集成功后，商品会出现在下方列表，即可改价、发布。</li>
+        </ol>
+      </div>
+    </el-card>
+
+    <el-card shadow="never" style="margin-top: 12px">
+      <template #header>链接直连采集（备用，可能被风控）</template>
       <el-input
         v-model="urlInput"
         placeholder="粘贴淘宝/天猫商品链接，例如 https://item.taobao.com/item.htm?id=xxxx 或 https://detail.tmall.com/item.htm?id=xxxx"
