@@ -43,17 +43,22 @@ const PROVIDER_LABELS: Record<ProviderCode, string> = {
   PAYONEER: 'Payoneer（派安盈，收款/提现）',
 };
 
-/** 各渠道在后台可填写的凭据字段（明文只进不出，列表只回"已配置"）。 */
+/** 各渠道在后台可填写的凭据字段（加密入库；超管配置页回显已保存值）。 */
 const CONFIG_FIELDS: Record<ProviderCode, Array<{ key: string; label: string }>> = {
   WECHAT_PAY: [
     { key: 'mchId', label: '商户号 mchId' },
     { key: 'apiV3Key', label: 'APIv3 密钥' },
-    { key: 'appId', label: 'AppID' },
+    { key: 'appId', label: 'AppID（公众号/小程序/移动应用）' },
+    { key: 'privateKeyPem', label: '商户私钥 PEM（apiclient_key.pem 内容）' },
+    { key: 'serialNo', label: '商户证书序列号' },
+    { key: 'platformCert', label: '微信支付平台证书/公钥 PEM（回调验签用）' },
+    { key: 'notifyUrl', label: '回调地址（https://你的域名/api/v1/payments/webhook/WECHAT_PAY）' },
   ],
   ALIPAY: [
     { key: 'appId', label: '应用 AppID' },
     { key: 'privateKey', label: '应用私钥' },
     { key: 'alipayPublicKey', label: '支付宝公钥' },
+    { key: 'notifyUrl', label: '回调地址（https://你的域名/api/v1/payments/webhook/ALIPAY）' },
   ],
   STRIPE: [
     { key: 'secretKey', label: 'Secret Key（sk_…）' },
@@ -343,6 +348,11 @@ export class PaymentsService {
     const list = [];
     for (const p of PROVIDERS) {
       const { gw, enabled, fromDb } = await this.gateway(p);
+      const row = await this.prisma.paymentGatewayConfig.findUnique({ where: { provider: p } });
+      let saved: Record<string, string> = {};
+      if (row?.configEnc) {
+        try { saved = JSON.parse(decryptCredential(row.configEnc)) as Record<string, string>; } catch { saved = {}; }
+      }
       list.push({
         provider: p,
         label: PROVIDER_LABELS[p],
@@ -351,6 +361,7 @@ export class PaymentsService {
         chargeSupported: gw.chargeSupported,
         fromDb,
         fields: CONFIG_FIELDS[p],
+        config: saved,
       });
     }
     return { sandbox, providers: list };

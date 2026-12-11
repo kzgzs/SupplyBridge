@@ -24,6 +24,7 @@ const confirming = ref(false);
 interface AdminProvider {
   provider: string; label: string; enabled: boolean; live: boolean; chargeSupported: boolean; fromDb: boolean;
   fields: Array<{ key: string; label: string }>;
+  config?: Record<string, string>;
 }
 const adminProviders = ref<AdminProvider[]>([]);
 const adminSandbox = ref<boolean | null>(null);
@@ -45,11 +46,15 @@ async function loadAdmin() {
   adminSandbox.value = r.sandbox;
 }
 
+/** PEM/密钥类字段用多行文本框 */
+function isPem(key: string) {
+  return /pem|privateKey|publicKey|cert/i.test(key);
+}
 function openEdit(row: AdminProvider) {
   editing.value = row;
   editForm.enabled = row.enabled;
   editForm.config = {};
-  for (const f of row.fields) editForm.config[f.key] = '';
+  for (const f of row.fields) editForm.config[f.key] = row.config?.[f.key] ?? '';
 }
 
 async function saveConfig() {
@@ -246,10 +251,11 @@ onMounted(async () => {
             <el-switch v-model="editForm.enabled" />
           </el-form-item>
           <el-form-item v-for="f in editing.fields" :key="f.key" :label="f.label">
-            <el-input v-model="editForm.config[f.key]" type="password" show-password placeholder="留空=不修改已保存的值" />
+            <el-input v-if="isPem(f.key)" v-model="editForm.config[f.key]" type="textarea" :rows="4" placeholder="粘贴 PEM / 密钥内容，保存后回显" />
+            <el-input v-else v-model="editForm.config[f.key]" type="password" show-password placeholder="已保存的值会回显（点眼睛查看），可直接修改；清空后保存=保留原值" />
           </el-form-item>
         </el-form>
-        <p class="hint">凭据加密存储，页面不回显。填好后该渠道自动变为「真实凭据」状态；微信/支付宝真实扣款还需商户证书联调。</p>
+        <p class="hint">凭据加密存储；重新打开会回显已保存的值（密钥点眼睛查看），清空后保存=保留原值。微信/支付宝真实扣款还需商户证书联调，沙箱可先演示流程。</p>
       </template>
       <template #footer>
         <el-button @click="editing = null">取消</el-button>
