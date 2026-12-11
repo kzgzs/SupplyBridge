@@ -67,3 +67,6 @@ plugins/woocommerce-supplybridge/wordpress_local_*.sql
 
 # 部署打包产物
 supplybridge-deploy.zip
+
+# 本地部署包（体积大，不入库）
+supplybridge-deploy-*.zip
