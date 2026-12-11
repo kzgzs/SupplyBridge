@@ -101,8 +101,9 @@ describe('支付网关后台配置 + 租户自助购买', () => {
     const stripe = cfg.providers.find((p) => p.provider === 'STRIPE')!;
     expect(stripe.live).toBe(true);
     expect(stripe.fromDb).toBe(true);
-    // 明文不回显
-    expect(JSON.stringify(cfg)).not.toContain('sk_test_dummy');
+    // v1.6.2：超管配置页回显已保存值（该接口仅超管可调）
+    expect(stripe.config.secretKey).toBe('sk_test_dummy');
+    expect(stripe.config.webhookSecret).toBe('whsec_dummy');
     await payments.setAdminConfig('STRIPE', { enabled: false });
     await expect(payments.createCharge(ids.tenantId, { provider: 'STRIPE', amount: 10 })).rejects.toBeInstanceOf(BadRequestException);
     await payments.setAdminConfig('STRIPE', { enabled: true });
