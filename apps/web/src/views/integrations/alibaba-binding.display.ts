@@ -5,7 +5,7 @@ import type { BindingOptions, IntegrationAccount, StoreBinding } from '../../api
 export type BindingAccount = IntegrationAccount & { maskedLabel: string; usable?: boolean };
 
 export function canManageBindings(role: string | undefined | null): boolean {
-  return role === 'MERCHANT_ADMIN';
+  return role === 'MERCHANT_ADMIN' || role === 'PLATFORM_ADMIN';
 }
 /** 商店级绑定候选：仅 ACTIVE 且未过期；商店级账号必须匹配商店，租户级账号必须开启共享。 */
 export function usableAccountsForStore(accounts: BindingAccount[], storeId: string): BindingAccount[] {

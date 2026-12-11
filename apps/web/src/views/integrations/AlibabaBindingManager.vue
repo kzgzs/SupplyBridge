@@ -37,7 +37,7 @@ onMounted(load);
     <template #header>
       <el-space>
         <span>1688 账号绑定管理</span>
-        <el-tag v-if="!canManage" type="info">当前角色仅可查看，管理操作需 MERCHANT_ADMIN</el-tag>
+        <el-tag v-if="!canManage" type="info">当前角色仅可查看，管理操作需管理员权限（平台管理员 / 商家管理员）</el-tag>
         <el-button size="small" :loading="loading" @click="load">刷新</el-button>
       </el-space>
     </template>
