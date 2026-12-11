@@ -5,7 +5,7 @@ Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
 WC requires at least: 7.0
-Stable tag: 0.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 
 将 WooCommerce 商城连接到 SupplyBridge 供应链自动推单平台。
@@ -20,5 +20,7 @@ License: GPLv2 or later
 4. 在 WooCommerce > SupplyBridge 中配置连接
 
 == Changelog ==
+= 1.0.1 =
+* 修复管理后台日志页致命错误：WC_Logger 不存在 get_log_entries()，改为直接读取 wc-logs 日志文件并安全解析，日志文件缺失或环境不完整时返回空列表不再白屏
 = 0.0.0 =
 * 第 0 阶段：插件骨架与依赖检查

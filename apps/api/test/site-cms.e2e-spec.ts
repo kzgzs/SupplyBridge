@@ -27,8 +27,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.siteMessage.deleteMany({ where: { page: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`] } } } });
-  await prisma.sitePage.deleteMany({ where: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`] } } });
+  await prisma.siteMessage.deleteMany({ where: { page: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`, `privacy-${suffix}`, `terms-${suffix}`, `privacy-dup-${suffix}`] } } } });
+  await prisma.sitePage.deleteMany({ where: { slug: { in: [`cms-${suffix}`, `cms2-${suffix}`, `cms3-${suffix}`, `privacy-${suffix}`, `terms-${suffix}`, `privacy-dup-${suffix}`] } } });
   await prisma.tenant.deleteMany({ where: { id: ids.tenantId } });
   await prisma.user.deleteMany({ where: { id: { in: [ids.userId, ids.actorId] } } });
   await prisma.$disconnect();
@@ -116,6 +116,37 @@ describe('在线留言与父子菜单', () => {
     // 防环：父挂到自己子下拒绝
     await expect(site.reorder([{ id: ids.pageId, parentId: ids.gbId, navOrder: 0 }])).rejects.toBeInstanceOf(BadRequestException);
     await site.reorder([{ id: ids.gbId, parentId: null, navOrder: 9 }]);
+  });
+});
+
+describe('隐私政策/用户协议专用页', () => {
+  it('发布后 publicSite.legalPages 识别两个专用类型', async () => {
+    const privacy = await site.createPage({ slug: `privacy-${suffix}`, title: '隐私政策', kind: 'PRIVACY_POLICY', published: true });
+    ids.privacyId = privacy.id;
+    const terms = await site.createPage({ slug: `terms-${suffix}`, title: '用户协议', kind: 'USER_AGREEMENT', published: true });
+    ids.termsId = terms.id;
+    const pub = await site.publicSite();
+    expect(pub.legalPages.PRIVACY_POLICY).toEqual({ slug: `privacy-${suffix}`, title: '隐私政策' });
+    expect(pub.legalPages.USER_AGREEMENT).toEqual({ slug: `terms-${suffix}`, title: '用户协议' });
+    // 专用页同样出现在公开导航里
+    expect(pub.pages.some((p) => p.slug === `privacy-${suffix}`)).toBe(true);
+  });
+  it('同类型专用页全站唯一：重复创建拒绝', async () => {
+    await expect(
+      site.createPage({ slug: `privacy-dup-${suffix}`, title: '第二份隐私政策', kind: 'PRIVACY_POLICY' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+  it('草稿态专用页不进入 legalPages；发布后恢复识别', async () => {
+    await site.updatePage(ids.termsId, { published: false });
+    let pub = await site.publicSite();
+    expect(pub.legalPages.USER_AGREEMENT).toBeNull();
+    await site.updatePage(ids.termsId, { published: true });
+    pub = await site.publicSite();
+    expect(pub.legalPages.USER_AGREEMENT?.slug).toBe(`terms-${suffix}`);
+  });
+  it('普通内容页更新为已存在的专用类型同样被拒绝', async () => {
+    const plain = await site.createPage({ slug: `cms2-${suffix}`, title: '第二页', kind: 'CONTENT' });
+    await expect(site.updatePage(plain.id, { kind: 'PRIVACY_POLICY' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

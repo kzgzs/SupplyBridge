@@ -4,9 +4,12 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
+import { useLegalPages } from '../../composables/useLegalPages';
 import HelpTip from '../../components/HelpTip.vue';
 
 const auth = useAuthStore();
+const { legalPages, hasLegal } = useLegalPages();
+const agreementAccepted = ref(false);
 const plans = ref<Array<Record<string, unknown>>>([]);
 const sub = ref<Record<string, unknown> | null>(null);
 const isPlatform = () => auth.activeMembership?.role === 'PLATFORM_ADMIN';
@@ -97,6 +100,10 @@ async function purchase() {
     ElMessage.warning('没有可用支付渠道，请联系平台超管在「支付收款→网关配置」里配置');
     return;
   }
+  if (hasLegal.value && !agreementAccepted.value) {
+    ElMessage.warning('付款前请先勾选并阅读《用户协议》《隐私政策》');
+    return;
+  }
   buying.value = true;
   try {
     const r = await growthApi.purchasePlan({ planCode: buy.value.planCode, provider: buy.value.provider });
@@ -161,6 +168,14 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
           <el-select v-model="buy.provider" style="width: 200px" placeholder="选择支付渠道">
             <el-option v-for="p in providers" :key="p.provider" :label="p.label + (p.sandbox ? '（沙箱）' : '')" :value="p.provider" />
           </el-select>
+        </el-form-item>
+        <el-form-item v-if="hasLegal">
+          <el-checkbox v-model="agreementAccepted">
+            我已阅读并同意
+            <template v-for="(p, key) in legalPages" :key="key">
+              <router-link v-if="p" :to="`/page/${p.slug}`" target="_blank" rel="noopener" class="legal-link">《{{ p.title }}》</router-link>
+            </template>
+          </el-checkbox>
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="buying" @click="purchase">立即开通 / 续费 30 天</el-button>
@@ -255,4 +270,4 @@ onMounted(async () => { await load(); await loadIsv(); await loadGuide(); });
   </div>
 </template>
 
-<style scoped>.mt { margin-top: 12px; } .hint { color: #6b7280; font-size: 12px; }</style>
+<style scoped>.mt { margin-top: 12px; } .hint { color: #6b7280; font-size: 12px; } .legal-link { color: var(--el-color-primary); text-decoration: none; margin: 0 2px; } .legal-link:hover { text-decoration: underline; }</style>

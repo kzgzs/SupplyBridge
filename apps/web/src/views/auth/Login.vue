@@ -5,11 +5,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { useAuthStore } from '../../stores/auth';
 import { usePlatformStore } from '../../stores/platform';
+import { useLegalPages } from '../../composables/useLegalPages';
 import { http } from '../../api/http';
 import ThemeSwitcher from '../../components/ThemeSwitcher.vue';
 
 const auth = useAuthStore();
 const platform = usePlatformStore();
+const { legalPages, hasLegal } = useLegalPages();
 const router = useRouter();
 const route = useRoute();
 const loading = ref(false);
@@ -19,6 +21,7 @@ const registrationEnabled = ref<boolean | null>(null);
 const form = reactive({ email: '', password: '', tenantName: '', captchaCode: '' });
 const captchaId = ref('');
 const captchaImage = ref('');
+const agreementAccepted = ref(false);
 
 async function refreshCaptcha() {
   try {
@@ -52,6 +55,10 @@ async function submit() {
         : undefined;
       await auth.login(form.email, form.password, captcha);
     } else {
+      if (hasLegal.value && !agreementAccepted.value) {
+        ElMessage.warning('请先勾选并阅读《用户协议》《隐私政策》');
+        return;
+      }
       await auth.register(form.email, form.password, form.tenantName);
     }
     ElMessage.success('登录成功');
@@ -90,6 +97,20 @@ async function submit() {
         <el-form-item v-if="mode === 'register'" label="租户名称">
           <el-input v-model="form.tenantName" @keyup.enter="submit" />
         </el-form-item>
+        <el-form-item v-if="mode === 'register' && hasLegal">
+          <el-checkbox v-model="agreementAccepted">
+            我已阅读并同意
+            <template v-for="(p, key) in legalPages" :key="key">
+              <router-link
+                v-if="p"
+                :to="`/page/${p.slug}`"
+                target="_blank"
+                rel="noopener"
+                class="legal-link"
+              >《{{ p.title }}》</router-link>
+            </template>
+          </el-checkbox>
+        </el-form-item>
         <el-form-item v-if="registrationEnabled === false" label="验证码">
           <div class="captcha-row">
             <el-input v-model="form.captchaCode" maxlength="4" placeholder="字母数字混合，不区分大小写" @keyup.enter="submit" />
@@ -127,4 +148,6 @@ async function submit() {
 .captcha-row { display: flex; gap: 8px; width: 100%; align-items: center; }
 .captcha-img { height: 40px; width: 120px; cursor: pointer; border-radius: 4px; border: 1px solid var(--sb-hairline); flex-shrink: 0; }
 .hint { margin: 10px 0 0; font-size: 12px; color: var(--sb-muted); text-align: center; }
+.legal-link { color: var(--sb-accent); text-decoration: none; margin: 0 2px; }
+.legal-link:hover { text-decoration: underline; }
 </style>
