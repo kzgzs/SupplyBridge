@@ -219,12 +219,29 @@
       '.tm-promo-price .tm-price',
       '.default-price',
       '.price-value',
+      // 天猫新版（诊断里看到的 GeneralSkuPanel/rightWrap 结构）
+      '[class*="priceText"]',
+      '[class*="PriceText"]',
+      '[class*="price-text"]',
+      '[class*="priceNum"]',
+      '[class*="price-num"]',
+      '[class*="finalPrice"]',
+      '[class*="final-price"]',
+      '[class*="originalPrice"]',
+      '[class*="original-price"]',
     ];
     for (const sel of priceSelectors) {
-      const el = document.querySelector(sel);
-      const t = el?.textContent?.trim();
-      if (t) {
-        const m = t.match(/(\d+(?:\.\d{1,2})?)/);
+      let els;
+      try {
+        els = document.querySelectorAll(sel);
+      } catch (e) {
+        continue;
+      }
+      for (const el of els) {
+        const t = el?.textContent?.trim();
+        if (!t) continue;
+        // 匹配「￥1215」或「1215」或「1215.00」
+        const m = t.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/) || t.match(/^(\d+(?:\.\d{1,2})?)$/);
         if (m) return m[1];
       }
     }
@@ -362,28 +379,25 @@
 
   /** 提取商品详情区（详情 tab）的图文：详情富文本 HTML + 详情图 URL 列表。 */
   function extractDetail() {
-    // 详情容器（淘宝/天猫详情 tab 的常见 id/class）
+    // 详情容器：天猫 descV8 系列 + 淘宝传统容器（按优先级排列）
     const containerSelectors = [
-      '#J_DivItemDesc',            // 淘宝详情
-      '#description',              // 通用
-      '#J_Detail',                 // 天猫
+      '#imageTextInfo-content',    // 天猫 desc-root
+      '.descV8-container',          // 天猫新详情
+      '.descV8-richtext',
+      '.desc-root',
+      '#J_DivItemDesc',             // 淘宝详情
+      '#description',               // 通用
+      '#J_Detail',                  // 天猫旧
       '#J_DescContent',
-      '#detail',
       '.J_DivItemDesc',
       '.tb-detail',
-      '.content-detail',
       '.detail-content',
       '.descContent',
-      '.J_DetailSection',
       '[class*="detailContent"]',
       '[class*="DetailContent"]',
       '[class*="descContent"]',
       '[class*="DescContent"]',
       '[class*="detail-content"]',
-      '[class*="detail_desc"]',
-      '[class*="itemDetail"]',
-      '[class*="item-detail"]',
-      '[class*="J_Detail"]',
       '[id*="detail"]',
       '[id*="Detail"]',
       '[id*="desc"]',
@@ -407,7 +421,8 @@
       return { detailHtml: '', detailImages: [] };
     }
 
-    // 详情图：容器内所有图片 URL（去重、归一化）
+    // 详情图：容器内所有图片 URL（去重、归一化）。
+    // 天猫 richImg 懒加载属性可能是 data-src / data-ks-lazyload / data-lazyload / data-original。
     const detailImages = [];
     const seen = new Set();
     const imgs = container.querySelectorAll('img');
@@ -418,7 +433,9 @@
         el.getAttribute('data-lazyload') ||
         el.getAttribute('data-original') ||
         el.getAttribute('data-echo') ||
+        el.getAttribute('data-lazy') ||
         el.getAttribute('src') ||
+        el.currentSrc ||
         '';
       const clean = normalizeImageUrl(src);
       if (clean && !seen.has(clean)) {
