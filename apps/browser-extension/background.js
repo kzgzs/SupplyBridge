@@ -15,10 +15,34 @@ async function getToken() {
   return token || '';
 }
 
-/** 在活动标签页执行提取。 */
+/** 在活动标签页执行提取（先触发详情懒加载再提取）。 */
 async function extractFromActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.id) throw new Error('未找到活动标签页');
+
+  // 第一步：触发详情加载 —— 滚动到底部 + 尝试点击「商品详情」tab，等待渲染。
+  await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: async () => {
+      // 尝试点击详情相关 tab（天猫/淘宝详情 tab 文案常见「商品详情」「图文详情」「宝贝详情」）
+      const tabTexts = ['商品详情', '图文详情', '宝贝详情', '详情', '商品介绍'];
+      const candidates = Array.from(document.querySelectorAll('a, li, div, span, button, [role="tab"]'));
+      for (const el of candidates) {
+        const t = (el.textContent || '').trim();
+        if (tabTexts.some((x) => t === x) && el.offsetParent !== null) {
+          try {
+            el.click();
+            break;
+          } catch (e) {}
+        }
+      }
+      // 滚动到底部触发懒加载
+      window.scrollTo(0, document.body.scrollHeight);
+      // 等详情渲染
+      await new Promise((r) => setTimeout(r, 1500));
+      window.scrollTo(0, 0);
+    },
+  });
 
   const result = await chrome.scripting.executeScript({
     target: { tabId: tab.id },

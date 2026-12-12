@@ -8,6 +8,8 @@ const saveBtn = document.getElementById('saveBtn');
 const statusEl = document.getElementById('status');
 const apiBaseInput = document.getElementById('apiBase');
 const tokenInput = document.getElementById('token');
+const diagWrap = document.getElementById('diagWrap');
+const diagEl = document.getElementById('diag');
 
 function setStatus(kind, text) {
   statusEl.className = 'status ' + kind;
@@ -71,6 +73,14 @@ btn.addEventListener('click', async () => {
         msg += '\n⚠️ 未抓到详情图：请先把页面滚动到「商品详情」区，等详情图文加载完再点采集';
       }
       setStatus('ok', msg);
+
+      // 展示诊断详情，便于排查
+      if (res.diag) {
+        diagWrap.style.display = 'block';
+        diagEl.textContent = JSON.stringify(res.diag, null, 2);
+      } else {
+        diagWrap.style.display = 'none';
+      }
     }
   } catch (err) {
     setStatus('err', '采集失败：' + (err?.message || '请确认已打开淘宝/天猫商品页'));
