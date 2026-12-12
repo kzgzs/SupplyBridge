@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# SupplyBridge 一键提交并推送到 GitHub
+# 用法：./scripts/push.sh "本次改动说明"
+# 不带参数时自动用时间戳作为提交信息
+set -e
+
+cd "$(dirname "$0")/.."
+
+MSG="${1:-自动提交 $(date '+%Y-%m-%d %H:%M:%S')}"
+
+echo "==> 暂存所有改动"
+git add .
+
+echo "==> 提交：$MSG"
+git commit -m "$MSG"
+
+echo "==> 推送到 GitHub（绕过失效代理 + openssl）"
+# 本机 v2rayN 代理(127.0.0.1:10808)不稳，清空 GitHub 代理直连；schannel 吊销检查离线会失败，改用 openssl
+git -c http.sslBackend=openssl -c http.https://github.com.proxy= push origin main
+
+echo "==> 完成"
