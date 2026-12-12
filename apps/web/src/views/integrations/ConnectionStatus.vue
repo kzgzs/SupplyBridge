@@ -8,6 +8,7 @@ import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
 import CollectionTab from './CollectionTab.vue';
+import StoreManagement from './StoreManagement.vue';
 import HelpTip from '../../components/HelpTip.vue';
 import {
   accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
@@ -20,7 +21,7 @@ const canManageManual = computed(() => {
   return role === 'MERCHANT_ADMIN' || role === 'PLATFORM_ADMIN';
 });
 
-const activeTab = ref('alibaba');
+const activeTab = ref('stores');
 
 const loading = ref(false);
 const loadError = ref('');
@@ -254,6 +255,9 @@ onMounted(loadLiveProcurement);
   <div>
     <el-page-header content="商城与供应链连接" />
     <el-tabs v-model="activeTab" type="border-card" style="margin-top: 12px">
+      <el-tab-pane label="商城连接" name="stores">
+        <StoreManagement />
+      </el-tab-pane>
       <el-tab-pane label="1688 连接" name="alibaba">
     <HelpTip title="商城绑定与 1688 自用接入（自有服务器，不上架服务市场）" anchor="store" style="margin-top: 12px">
       <p><b>第一步：绑定商城。</b>创建商店后把 5 项参数填进站长自己 WP 的 SupplyBridge 插件设置页：</p>
