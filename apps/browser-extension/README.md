@@ -16,8 +16,9 @@
 ## 配置
 
 1. 点击扩展图标，展开「设置」。
-2. **后端地址**：填 SupplyBridge 后端地址，默认 `https://sb.djkz.top`（本地环境填 `http://localhost:13000`）。
-3. **登录 Token**：在 SupplyBridge 后台登录后，打开浏览器开发者工具（F12）→ Network，找任意一个 `/api/` 请求，复制请求头里 `Authorization: Bearer xxx` 的 `xxx`（不含 `Bearer ` 前缀）粘贴进去。
+2. **后端地址**：填 SupplyBridge 后端地址，默认 `https://sb.djkz.top`（本地环境填 `http://localhost:13000`，结尾不要带斜杠，扩展会自动去掉）。
+3. **登录 Token**：在 SupplyBridge 后台「商城与连接 → 采集」页，点「复制 Token」按钮，粘贴到扩展的 Token 输入框。
+4. 点「**保存设置**」确认（会提示「设置已保存」）。两项都保存后，才能一键采集。
 
 ## 使用
 

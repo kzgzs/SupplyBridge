@@ -6,7 +6,7 @@ const DEFAULT_API_BASE = 'https://sb.djkz.top';
 /** 读取用户配置的 API 地址。 */
 async function getApiBase() {
   const { apiBase } = await chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE });
-  return apiBase || DEFAULT_API_BASE;
+  return (apiBase || DEFAULT_API_BASE).replace(/\/+$/, '');
 }
 
 /** 读取用户保存的登录 token。 */

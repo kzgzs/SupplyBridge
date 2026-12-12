@@ -4,6 +4,7 @@
 const DEFAULT_API_BASE = 'https://sb.djkz.top';
 
 const btn = document.getElementById('collectBtn');
+const saveBtn = document.getElementById('saveBtn');
 const statusEl = document.getElementById('status');
 const apiBaseInput = document.getElementById('apiBase');
 const tokenInput = document.getElementById('token');
@@ -20,16 +21,34 @@ async function loadSettings() {
   tokenInput.value = token || '';
 }
 
-async function saveSettings() {
-  await chrome.storage.sync.set({ apiBase: apiBaseInput.value.trim() || DEFAULT_API_BASE });
-  await chrome.storage.local.set({ token: tokenInput.value.trim() });
+function normalizeBase(value) {
+  return (value || '').trim().replace(/\/+$/, ''); // 去掉结尾斜杠
 }
 
-apiBaseInput.addEventListener('change', saveSettings);
-tokenInput.addEventListener('change', saveSettings);
+async function saveSettings() {
+  const apiBase = normalizeBase(apiBaseInput.value);
+  const token = (tokenInput.value || '').trim();
+  await chrome.storage.sync.set({ apiBase: apiBase || DEFAULT_API_BASE });
+  await chrome.storage.local.set({ token });
+  return { apiBase: apiBase || DEFAULT_API_BASE, token };
+}
+
+// 明确的「保存设置」按钮
+saveBtn.addEventListener('click', async () => {
+  const { apiBase, token } = await saveSettings();
+  if (!token) {
+    setStatus('err', 'Token 为空，请先粘贴后台「复制 Token」的内容再保存');
+    return;
+  }
+  setStatus('ok', '✅ 设置已保存：' + apiBase + (token ? '（Token 已就绪）' : ''));
+});
 
 btn.addEventListener('click', async () => {
-  await saveSettings();
+  const { apiBase, token } = await saveSettings();
+  if (!token) {
+    setStatus('err', '请先填写 Token 并点「保存设置」');
+    return;
+  }
   btn.disabled = true;
   setStatus('loading', '正在采集当前商品…');
 

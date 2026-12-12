@@ -43,6 +43,8 @@
     }
     .btn:hover { background: var(--brand-dark); }
     .btn:disabled { background: #cbd5e1; cursor: not-allowed; }
+    .btn-secondary { background: #64748b; }
+    .btn-secondary:hover { background: #475569; }
     .status {
       margin-top: 12px; padding: 10px 12px; border-radius: 8px;
       font-size: 13px; line-height: 1.5; display: none;
@@ -85,10 +87,11 @@
       </div>
       <div class="field">
         <label for="token">登录 Token（Bearer）</label>
-        <input id="token" type="password" placeholder="粘贴后台登录后的 accessToken" />
+        <input id="token" type="password" placeholder="粘贴后台「复制 Token」的内容" />
       </div>
-      <div class="hint">
-        后端地址和 Token 可在 SupplyBridge 后台「商城与连接 → 采集」页一键复制后粘贴到这里。
+      <button class="btn btn-secondary" id="saveBtn" type="button">保存设置</button>
+      <div class="hint" style="margin-top:10px;">
+        后端地址和 Token 可在 SupplyBridge 后台「商城与连接 → 采集」页一键复制后粘贴到这里，点「保存设置」确认。
       </div>
     </details>
 
