@@ -33,6 +33,7 @@ export class CollectionService {
     title: string;
     description?: string;
     imageUrls: string[];
+    detailImages?: string[];
     skus: Array<{ name: string; imageUrl?: string; sourcePrice: string; stock?: number }>;
   }) {
     const normalized = dto.sourceUrl.trim();
@@ -50,6 +51,7 @@ export class CollectionService {
       title: dto.title,
       description: dto.description,
       imageUrls: dto.imageUrls ?? [],
+      detailImages: dto.detailImages ?? [],
       skus: dto.skus.map((s) => ({
         name: s.name,
         imageUrl: s.imageUrl,
@@ -69,6 +71,7 @@ export class CollectionService {
         title: parsed.title,
         description: parsed.description,
         imageUrls: parsed.imageUrls as unknown as Prisma.InputJsonValue,
+        detailImages: (parsed.detailImages ?? []) as unknown as Prisma.InputJsonValue,
         status: 'READY',
         skus: {
           create: parsed.skus.map((s) => ({
@@ -131,6 +134,7 @@ export class CollectionService {
     title: string;
     description: string | null;
     imageUrls: unknown;
+    detailImages?: unknown;
     status: string;
     error: string | null;
     createdAt: Date;
@@ -152,6 +156,7 @@ export class CollectionService {
       title: row.title,
       description: row.description,
       imageUrls: Array.isArray(row.imageUrls) ? row.imageUrls : [],
+      detailImages: Array.isArray(row.detailImages) ? row.detailImages : [],
       status: row.status,
       error: row.error,
       createdAt: row.createdAt,

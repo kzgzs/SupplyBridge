@@ -62,6 +62,11 @@ export class ImportCollectedProductDto {
   @IsString({ each: true })
   imageUrls!: string[];
 
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  detailImages?: string[];
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ImportSkuDto)

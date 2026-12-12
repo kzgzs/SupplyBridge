@@ -1584,6 +1584,7 @@ model CollectedProduct {
   title       String
   description String?
   imageUrls   Json             @default("[]") @map("image_urls")
+  detailImages Json            @default("[]") @map("detail_images")
   status      CollectionStatus @default(PENDING)
   error       String?
   createdAt   DateTime         @default(now()) @map("created_at")

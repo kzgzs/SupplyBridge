@@ -56,6 +56,7 @@ export class PublishService {
       title: string;
       description: string | null;
       imageUrls: unknown;
+      detailImages?: unknown;
       skus: Array<{ name: string; imageUrl: string | null; sourcePrice: { toString(): string }; retailPrice: { toString(): string }; stock: number }>;
     },
   ) {
@@ -67,6 +68,7 @@ export class PublishService {
       title: collected.title,
       description: collected.description ?? '',
       images: Array.isArray(collected.imageUrls) ? collected.imageUrls : [],
+      detailImages: Array.isArray(collected.detailImages) ? collected.detailImages : [],
       skus: collected.skus.map((s) => ({
         name: s.name,
         imageUrl: s.imageUrl ?? '',
