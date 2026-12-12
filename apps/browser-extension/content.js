@@ -670,16 +670,16 @@
         }
         return dims;
       })(),
-      // SKU 面板内部结构 dump（深度 5 层，用于精准定位颜色/尺码选项的真实类名）
+      // SKU 面板内部结构 dump（深度 8 层，用于精准定位颜色/尺码选项的真实类名）
       skuPanelHtml: (() => {
         const panel = document.querySelector('#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]');
         if (!panel) return null;
         function dump(el, depth, out) {
-          if (depth > 5 || out.length >= 120) return;
+          if (depth > 8 || out.length >= 200) return;
           const tag = el.tagName ? el.tagName.toLowerCase() : '';
           const cls = typeof el.className === 'string' ? el.className.replace(/\s+/g, ' ').trim() : '';
           const id = el.id || '';
-          const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+          const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
           // 只记录有类名/文本/图片的元素
           if (cls || id || text) {
             out.push(`${'  '.repeat(depth)}<${tag}${id ? '#' + id : ''}${cls ? '.' + cls.split(' ').join('.') : ''}> ${text}`);
@@ -688,6 +688,36 @@
         }
         const out = [];
         dump(panel, 0, out);
+        return out;
+      })(),
+      // 聚焦「颜色/尺码」选项容器的叶子结构：每个可点击选项的 tag/class/文本/disabled 状态
+      skuOptions: (() => {
+        const panel = document.querySelector('#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]');
+        if (!panel) return [];
+        const out = [];
+        // 定位含「颜色/尺码」的选项容器（body-- 前缀或含颜色/尺码关键词）
+        const containers = panel.querySelectorAll('[class*="body--"], [class*="prop"], [class*="skuItem"], [class*="sku-item"]');
+        for (const c of containers) {
+          const txt = (c.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!/颜色|尺码|规格|color|size/i.test(txt)) continue;
+          // 收集该容器内所有叶子元素（无子元素或文本很短的节点）
+          const leaves = [];
+          function walk(el) {
+            if (leaves.length >= 40) return;
+            if (el.children.length === 0) {
+              const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+              if (t && t.length <= 30) {
+                const cls = typeof el.className === 'string' ? el.className.replace(/\s+/g, ' ').trim() : '';
+                const tag = el.tagName ? el.tagName.toLowerCase() : '';
+                leaves.push({ tag, cls: cls.slice(0, 60), text: t, disabled: !!el.closest('[class*="disabled"], [class*="unselectable"], [class*="sold-out"], [class*="soldOut"]') });
+              }
+            } else {
+              for (const ch of el.children) walk(ch);
+            }
+          }
+          walk(c);
+          if (leaves.length) out.push({ containerCls: (typeof c.className === 'string' ? c.className.replace(/\s+/g, ' ').trim() : '').slice(0, 60), leaves });
+        }
         return out;
       })(),
       imageCount: extractImages().length,
