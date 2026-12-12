@@ -34,7 +34,7 @@ export class CollectionService {
     description?: string;
     imageUrls: string[];
     detailImages?: string[];
-    skus: Array<{ name: string; imageUrl?: string; sourcePrice: string; stock?: number }>;
+    skus: Array<{ name: string; imageUrl?: string; sourcePrice: string; stock?: number; attributes?: Array<{ name: string; value: string }> }>;
   }) {
     const normalized = dto.sourceUrl.trim();
     const existing = await this.prisma.collectedProduct.findUnique({
@@ -57,6 +57,7 @@ export class CollectionService {
         imageUrl: s.imageUrl,
         sourcePrice: s.sourcePrice,
         stock: s.stock ?? 0,
+        attributes: s.attributes ?? [],
       })),
     });
   }
@@ -80,6 +81,7 @@ export class CollectionService {
             sourcePrice: new Prisma.Decimal(Number(s.sourcePrice) || 0),
             retailPrice: new Prisma.Decimal(Number(s.sourcePrice) || 0),
             stock: s.stock,
+            attributes: (s.attributes ?? []) as unknown as Prisma.InputJsonValue,
           })),
         },
       },
@@ -146,6 +148,7 @@ export class CollectionService {
       sourcePrice: Prisma.Decimal;
       retailPrice: Prisma.Decimal;
       stock: number;
+      attributes?: unknown;
     }>;
   }) {
     return {
@@ -168,6 +171,7 @@ export class CollectionService {
         sourcePrice: s.sourcePrice.toString(),
         retailPrice: s.retailPrice.toString(),
         stock: s.stock,
+        attributes: Array.isArray(s.attributes) ? s.attributes : [],
       })),
     };
   }

@@ -328,7 +328,11 @@
       /* ignore */
     }
 
-    // 3) 兜底单 SKU
+    // 3) 尝试从天猫 SKU 面板 DOM 抓变体（多规格：颜色/尺码等）
+    const domSkus = extractSkusFromSkuPanel(title, mainImage, price);
+    if (domSkus.length) return domSkus;
+
+    // 4) 兜底单 SKU
     return [
       {
         name: title,
@@ -337,6 +341,87 @@
         stock: 0,
       },
     ];
+  }
+
+  /**
+   * 从天猫 SKU 面板 DOM 抓多规格变体。
+   * 天猫 SKU 面板结构：属性组（如「颜色」「尺码」），每组内是选项按钮。
+   * 通过识别「属性标题 + 同级选项」来穷举组合，价格用主价格（天猫多数组合无独立价）。
+   */
+  function extractSkusFromSkuPanel(title, mainImage, price) {
+    // 定位 SKU 面板
+    const panel = document.querySelector(
+      '#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]'
+    );
+    if (!panel) return [];
+
+    // 属性维度：识别「标题元素 + 紧随其后的选项列表」。
+    // 天猫属性标题常见类名：skuItemName / sku-item-name / skuTitle 等；选项：skuItem / sku-property-item 等。
+    const dims = [];
+    const candidates = panel.querySelectorAll('[class*="sku"], [class*="Sku"], [class*="SKU"]');
+    // 先收集所有「看起来像属性标题」的元素（短文本，如「颜色」「尺码」）
+    const titleEls = [];
+    for (const el of candidates) {
+      const cls = typeof el.className === 'string' ? el.className : '';
+      const t = (el.textContent || '').replace(/\s+/g, '').trim();
+      // 标题特征：类名含 name/title/label，且文本短（≤4字），且本身不含 ¥
+      if (/(name|title|label|Name|Title|Label)/.test(cls) && t.length <= 4 && t.length >= 1 && !/[¥￥\d]/.test(t)) {
+        titleEls.push({ el, name: t });
+      }
+    }
+
+    // 对每个标题，找其父容器内的选项按钮
+    for (const { el: titleEl, name: dimName } of titleEls) {
+      const container = titleEl.parentElement;
+      if (!container) continue;
+      const options = [];
+      const optionEls = container.querySelectorAll('[class*="sku"], [class*="Sku"], a, li, span, div');
+      for (const opt of optionEls) {
+        // 跳过标题自身
+        if (opt === titleEl) continue;
+        const cls = typeof opt.className === 'string' ? opt.className : '';
+        const t = (opt.textContent || '').replace(/\s+/g, '').trim();
+        // 选项特征：文本短（≤10字），非标题，不含 ¥/价格，且类名不含 name/title/label
+        if (t.length === 0 || t.length > 10) continue;
+        if (/[¥￥]/.test(t)) continue;
+        if (/(name|title|label|Name|Title|Label)/.test(cls)) continue;
+        // 过滤纯数字/符号
+        if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(t)) continue;
+        if (options.includes(t)) continue;
+        options.push(t);
+      }
+      if (options.length >= 2) {
+        dims.push({ name: dimName, values: options });
+      }
+    }
+
+    // 没有识别出 2 个及以上维度，退回空（让上层兜底）
+    if (dims.length < 1) return [];
+
+    // 穷举组合（最多 200 个变体，避免爆炸）
+    let combos = [{ name: '', attrs: [] }];
+    for (const dim of dims) {
+      const next = [];
+      for (const c of combos) {
+        for (const v of dim.values) {
+          next.push({
+            name: c.name ? `${c.name} / ${dim.name}:${v}` : `${dim.name}:${v}`,
+            attrs: c.attrs.concat([{ name: dim.name, value: v }]),
+          });
+        }
+      }
+      combos = next;
+      if (combos.length > 200) break;
+    }
+
+    // 生成 SKU（价格用主价格）
+    return combos.slice(0, 200).map((c) => ({
+      name: c.name,
+      imageUrl: mainImage,
+      sourcePrice: price || '0',
+      stock: 0,
+      attributes: c.attrs,
+    }));
   }
 
   /** 从全局 JSON 里递归查找描述类字段。 */
@@ -552,6 +637,39 @@
       price: extractPrice(),
       skuPrice: (fullPayload.skus && fullPayload.skus[0]) ? fullPayload.skus[0].sourcePrice : null,
       skuCount: (fullPayload.skus || []).length,
+      // SKU 变体预览（前 8 个的 name + attributes）
+      skuPreview: (fullPayload.skus || []).slice(0, 8).map((s) => ({
+        name: s.name,
+        attributes: s.attributes || [],
+      })),
+      // 天猫 SKU 面板变体结构（属性维度识别结果）
+      skuPanelDims: (() => {
+        const panel = document.querySelector('#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]');
+        if (!panel) return [];
+        const dims = [];
+        for (const el of panel.querySelectorAll('[class*="sku"], [class*="Sku"], [class*="SKU"]')) {
+          const cls = typeof el.className === 'string' ? el.className : '';
+          const t = (el.textContent || '').replace(/\s+/g, '').trim();
+          if (/(name|title|label)/i.test(cls) && t.length <= 4 && t.length >= 1 && !/[¥￥\d]/.test(t)) {
+            // 该标题父容器内的选项
+            const container = el.parentElement;
+            const opts = [];
+            if (container) {
+              for (const o of container.querySelectorAll('[class*="sku"], [class*="Sku"], a, li, span, div')) {
+                if (o === el) continue;
+                const oc = typeof o.className === 'string' ? o.className : '';
+                const ot = (o.textContent || '').replace(/\s+/g, '').trim();
+                if (ot.length === 0 || ot.length > 10) continue;
+                if (/[¥￥]/.test(ot)) continue;
+                if (/(name|title|label)/i.test(oc)) continue;
+                if (opts.length < 20 && !opts.includes(ot)) opts.push(ot);
+              }
+            }
+            if (opts.length) dims.push({ dim: t, options: opts, titleCls: cls.slice(0, 50) });
+          }
+        }
+        return dims;
+      })(),
       imageCount: extractImages().length,
       imageUrls: extractImages().slice(0, 5),
       descriptionLength: (fullPayload.description || '').length,

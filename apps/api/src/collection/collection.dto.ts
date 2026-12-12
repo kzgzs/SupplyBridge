@@ -34,6 +34,23 @@ export class ImportSkuDto {
   @IsOptional()
   @IsNumber()
   stock?: number;
+
+  /** 多规格属性键值对，如 [{name:'颜色',value:'红'},{name:'尺码',value:'M'}] */
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ImportSkuAttributeDto)
+  attributes?: ImportSkuAttributeDto[];
+}
+
+export class ImportSkuAttributeDto {
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  value!: string;
 }
 
 /** 浏览器插件回传的已解析商品数据（绕过服务器直连风控）。 */
