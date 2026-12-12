@@ -82,6 +82,7 @@ export function getRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeC
  * 构造 Express/CORS 中间件使用的 Origin 判定函数。
  *
  * - 无 Origin 的服务端到服务端请求（如 WooCommerce 插件）直接放行；
+ * - 浏览器扩展（chrome-extension:// / moz-extension://）放行——扩展 ID 每次安装不定，无法写死白名单；
  * - 开发环境保持宽松，兼容 Vite 代理与本地测试；
  * - 生产环境仅精确匹配白名单，不反射任意 Origin，不使用通配符。
  */
@@ -90,6 +91,11 @@ export function buildCorsOriginDelegate(
 ): (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => void {
   return (origin, callback) => {
     if (!origin) {
+      callback(null, true);
+      return;
+    }
+    // 浏览器扩展来源：无法预知扩展 ID，仅校验协议前缀。
+    if (/^(chrome-extension|moz-extension):\/\//.test(origin)) {
       callback(null, true);
       return;
     }
