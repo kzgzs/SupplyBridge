@@ -16,6 +16,7 @@ export interface ParsedProduct {
   title: string;
   description?: string;
   imageUrls: string[];
+  detailImages?: string[];
   skus: ParsedSku[];
 }
 

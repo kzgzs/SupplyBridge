@@ -47,6 +47,25 @@ class SupplyBridge_Product_Service {
 			$product->set_description(wp_kses_post((string) $body['description']));
 		}
 
+		// 详情图：侧载后以 <img> 追加到商品描述（详情图文）。
+		$detail_images = isset($body['detailImages']) && is_array($body['detailImages']) ? $body['detailImages'] : array();
+		$detail_html   = '';
+		foreach ($detail_images as $url) {
+			$detail_image_id = $this->sideload_image((string) $url, $title);
+			if (!$detail_image_id) {
+				continue;
+			}
+			$detail_src = wp_get_attachment_url($detail_image_id);
+			if ($detail_src) {
+				$detail_html .= '<p><img class="aligncenter" src="' . esc_url($detail_src) . '" alt="' . esc_attr($title) . '" /></p>';
+			}
+		}
+		if ($detail_html !== '') {
+			// 追加到已有描述之后（保留简短描述）。
+			$existing_desc = (string) $product->get_description();
+			$product->set_description(wp_kses_post($existing_desc . "\n" . $detail_html));
+		}
+
 		// 图片：依次侧载 images，第一张作主图，其余作商品相册。
 		$images = isset($body['images']) && is_array($body['images']) ? $body['images'] : array();
 		$gallery_ids = array();

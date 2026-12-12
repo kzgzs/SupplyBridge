@@ -59,12 +59,16 @@ btn.addEventListener('click', async () => {
     } else {
       const n = (res.payload?.skus || []).length;
       const imgN = (res.payload?.imageUrls || []).length;
+      const detailN = (res.payload?.detailImages || []).length;
       const descLen = (res.payload?.description || '').length;
       let msg = '✅ 采集成功！商品「' + (res.payload?.title || '') + '」已回传（' + n + ' 个 SKU）';
-      // 附诊断：图片数 / 描述长度
-      msg += '\n图片：' + imgN + ' 张｜描述：' + descLen + ' 字';
+      // 附诊断：图片数 / 详情图数 / 描述长度
+      msg += '\n主图：' + imgN + ' 张｜详情图：' + detailN + ' 张｜描述：' + descLen + ' 字';
       if (imgN === 0) {
-        msg += '\n⚠️ 未抓到图片（可能页面未完全加载或风控），请刷新商品页重试';
+        msg += '\n⚠️ 未抓到主图（可能页面未完全加载或风控），请刷新商品页重试';
+      }
+      if (detailN === 0) {
+        msg += '\n⚠️ 未抓到详情图：请先把页面滚动到「商品详情」区，等详情图文加载完再点采集';
       }
       setStatus('ok', msg);
     }

@@ -5,7 +5,7 @@ Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
 WC requires at least: 7.0
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 License: GPLv2 or later
 
 将 WooCommerce 商城连接到 SupplyBridge 供应链自动推单平台。
@@ -20,6 +20,8 @@ License: GPLv2 or later
 4. 在 WooCommerce > SupplyBridge 中配置连接
 
 == Changelog ==
+= 1.0.5 =
+* 商品发布支持详情图（detailImages）：侧载详情图后以 <img> 追加到商品描述，展示商品详情图文
 = 1.0.4 =
 * 修复商品发布图片缺失：图片侧载带 Referer/UA 绕过淘宝 CDN 防盗链，支持多图相册
 * 商品发布支持 sourceUrl 幂等更新，避免重复创建商品

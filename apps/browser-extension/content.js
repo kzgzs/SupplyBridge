@@ -360,6 +360,67 @@
     return t && t.textContent ? t.textContent.trim() : '';
   }
 
+  /** 提取商品详情区（详情 tab）的图文：详情富文本 HTML + 详情图 URL 列表。 */
+  function extractDetail() {
+    // 详情容器（淘宝/天猫详情 tab 的常见 id/class）
+    const containerSelectors = [
+      '#J_DivItemDesc',            // 淘宝详情
+      '#description',              // 通用
+      '#J_Detail',                 // 天猫
+      '.J_DivItemDesc',
+      '.tb-detail',
+      '.content-detail',
+      '.detail-content',
+      '[class*="detailContent"]',
+      '[class*="DetailContent"]',
+      '[class*="descContent"]',
+      '[class*="DescContent"]',
+    ];
+    let container = null;
+    for (const sel of containerSelectors) {
+      try {
+        container = document.querySelector(sel);
+      } catch (e) {
+        container = null;
+      }
+      if (container) break;
+    }
+
+    if (!container) {
+      return { detailHtml: '', detailImages: [] };
+    }
+
+    // 详情图：容器内所有图片 URL（去重、归一化）
+    const detailImages = [];
+    const seen = new Set();
+    const imgs = container.querySelectorAll('img');
+    for (const el of imgs) {
+      const src =
+        el.getAttribute('data-src') ||
+        el.getAttribute('data-ks-lazyload') ||
+        el.getAttribute('data-lazyload') ||
+        el.getAttribute('data-original') ||
+        el.getAttribute('src') ||
+        '';
+      const clean = normalizeImageUrl(src);
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        detailImages.push(clean);
+      }
+      if (detailImages.length >= 30) break;
+    }
+
+    // 详情富文本：innerHTML 太长则截断，取纯文本作为描述补充
+    let detailHtml = '';
+    try {
+      detailHtml = container.innerHTML || '';
+    } catch (e) {
+      detailHtml = '';
+    }
+
+    return { detailHtml, detailImages };
+  }
+
   /** 组装并返回结构化商品数据。 */
   function buildPayload() {
     const source = detectSource();
@@ -368,6 +429,7 @@
     const price = extractPrice();
     const mainImage = imageUrls[0] || null;
     const skus = extractSkus(title, mainImage, price);
+    const detail = extractDetail();
 
     return {
       source,
@@ -376,6 +438,7 @@
       title: title || `商品（${extractItemId() || '未知'}）`,
       description: extractDescription() || undefined,
       imageUrls: imageUrls,
+      detailImages: detail.detailImages,
       skus: skus,
     };
   }
@@ -390,6 +453,13 @@
       imageUrls: extractImages().slice(0, 5),
       descriptionLength: (extractDescription() || '').length,
       descriptionPreview: (extractDescription() || '').slice(0, 200),
+      detailImageCount: extractDetail().detailImages.length,
+      detailContainerFound: !!(
+        document.getElementById('J_DivItemDesc') ||
+        document.getElementById('description') ||
+        document.getElementById('J_Detail') ||
+        document.querySelector('.J_DivItemDesc')
+      ),
       globalKeys: Object.keys(window)
         .filter((k) => /^(__INIT|__NEXT|g_config|g_|item|detail|TShop|__TPL)/i.test(k))
         .slice(0, 40),
