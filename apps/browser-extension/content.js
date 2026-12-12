@@ -252,6 +252,17 @@
       init?.item?.price ||
       init?.detailData?.price;
     if (price !== undefined && price !== null) return String(price);
+
+    // 兜底：从含「优惠前/￥/¥」的文本里提取价格（天猫新版 SKU 面板）
+    const textCandidates = Array.from(
+      document.querySelectorAll('.GeneralSkuPanel, [id*="SkuPanel"], [class*="SkuPanel"], [class*="price"]')
+    );
+    for (const el of textCandidates) {
+      const t = el?.textContent || '';
+      // 优先「优惠前￥1215」这种明确价格
+      const m = t.match(/(?:优惠前|券后|到手价|售价)[^\d]*[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
+      if (m) return m[1];
+    }
     return null;
   }
 
@@ -350,7 +361,7 @@
     }
   }
 
-  /** 提取描述：优先全局 JSON 里的 desc/description/sellingPoint，其次 meta description，最后 <title>。 */
+  /** 提取描述：优先全局 JSON，其次 meta description，最后 <title>。 */
   function extractDescription() {
     // 1) 全局 JSON
     const initSources = [
@@ -375,6 +386,24 @@
     // 3) <title> 兜底
     const t = document.querySelector('title');
     return t && t.textContent ? t.textContent.trim() : '';
+  }
+
+  /** 提取天猫「参数信息」+「尺码信息」等 tab 里的结构化文字，作为详细描述补充。 */
+  function extractSpecText() {
+    const parts = [];
+    // 天猫 tabDetailItem 里 paramsInfoArea / 尺码信息 等区块
+    const blocks = document.querySelectorAll('.tabDetailItem, .tabDetailItem--vGqV7O5F, [class*="paramsInfo"], [class*="sizeDesc"]');
+    const seen = new Set();
+    for (const b of blocks) {
+      const txt = (b.textContent || '').replace(/\s+/g, ' ').trim();
+      // 过滤太短或纯标题的区块
+      if (txt.length < 8 || seen.has(txt)) continue;
+      // 排除评价/推荐/标题等无关区块
+      if (/^(用户评价|图文详情|参数信息|尺码信息|本店推荐|看了又看|店铺推荐)/.test(txt) && txt.length < 30) continue;
+      seen.add(txt);
+      parts.push(txt);
+    }
+    return parts.join('\n');
   }
 
   /** 提取商品详情区（详情 tab）的图文：详情富文本 HTML + 详情图 URL 列表。 */
@@ -447,13 +476,18 @@
 
     // 详情富文本：innerHTML 太长则截断，取纯文本作为描述补充
     let detailHtml = '';
+    let detailText = '';
     try {
       detailHtml = container.innerHTML || '';
+      // 取纯文本（富文本里的文字段落）
+      const text = container.textContent || '';
+      detailText = text.replace(/\s+/g, ' ').trim();
     } catch (e) {
       detailHtml = '';
+      detailText = '';
     }
 
-    return { detailHtml, detailImages };
+    return { detailHtml, detailText, detailImages };
   }
 
   /** 组装并返回结构化商品数据。 */
@@ -465,13 +499,22 @@
     const mainImage = imageUrls[0] || null;
     const skus = extractSkus(title, mainImage, price);
     const detail = extractDetail();
+    const specText = extractSpecText();
+
+    // 描述拼装：简短描述 + 参数/尺码信息 + 图文详情文字
+    const baseDesc = extractDescription() || '';
+    const descParts = [];
+    if (baseDesc) descParts.push(baseDesc);
+    if (specText) descParts.push(specText);
+    if (detail.detailText && detail.detailText.length > 20) descParts.push(detail.detailText);
+    const description = descParts.join('\n\n') || undefined;
 
     return {
       source,
       sourceUrl: window.location.href.split('#')[0],
       externalId: extractItemId() || undefined,
       title: title || `商品（${extractItemId() || '未知'}）`,
-      description: extractDescription() || undefined,
+      description: description,
       imageUrls: imageUrls,
       detailImages: detail.detailImages,
       skus: skus,
