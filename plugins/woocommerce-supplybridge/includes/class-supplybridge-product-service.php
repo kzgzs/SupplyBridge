@@ -417,7 +417,7 @@ class SupplyBridge_Product_Service {
 		$tmpfiles = array(); // url -> tmp path
 
 		foreach ($urls as $url) {
-			$tmp = wp_tempnam($url);
+			$tmp = $this->create_temp_file();
 			if (!$tmp) {
 				continue;
 			}
@@ -467,6 +467,26 @@ class SupplyBridge_Product_Service {
 	}
 
 	/**
+	 * 在系统临时目录创建空临时文件，返回路径。
+	 *
+	 * 不依赖 WP 的 wp_tempnam()（该函数需 wp-admin/includes/file.php 已加载），
+	 * 图片侧载走的是 curl 直接写文件，用 PHP 原生 tempnam 最稳妥。
+	 *
+	 * @return string 临时文件路径，失败返回空串。
+	 */
+	private function create_temp_file(): string {
+		$dir = function_exists('sys_get_temp_dir') ? sys_get_temp_dir() : ini_get('upload_tmp_dir');
+		if (!$dir) {
+			$dir = '/tmp';
+		}
+		$tmp = @tempnam($dir, 'sbdl_');
+		if (false === $tmp) {
+			return '';
+		}
+		return $tmp;
+	}
+
+	/**
 	 * 用 wp_remote_get 下载单张图片到临时文件（带 Referer 防盗链）。
 	 *
 	 * @param string $url 图片 URL。
@@ -493,7 +513,7 @@ class SupplyBridge_Product_Service {
 		if ($body === '') {
 			return '';
 		}
-		$tmp = wp_tempnam($url);
+		$tmp = $this->create_temp_file();
 		if (!$tmp) {
 			return '';
 		}

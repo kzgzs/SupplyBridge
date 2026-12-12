@@ -4,7 +4,7 @@
  * Plugin Name: SupplyBridge for WooCommerce
  * Plugin URI: https://github.com/kzgzs/SupplyBridge
  * Description: 将 WooCommerce 商城连接到 SupplyBridge 供应链自动推单平台，支持连接测试、订单事件推送、SKU 映射与物流回写。
- * Version: 1.0.6
+ * Version: 1.0.7
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author: SupplyBridge
