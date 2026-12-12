@@ -57,11 +57,16 @@ btn.addEventListener('click', async () => {
     if (!res || !res.ok) {
       setStatus('err', '采集失败：' + (res?.error || '未知错误'));
     } else {
-      const n = (res.data?.skus || []).length;
-      setStatus(
-        'ok',
-        '✅ 采集成功！商品「' + (res.data?.title || '') + '」已回传（' + n + ' 个 SKU），请到后台「商城与连接 → 采集」查看并发布。'
-      );
+      const n = (res.payload?.skus || []).length;
+      const imgN = (res.payload?.imageUrls || []).length;
+      const descLen = (res.payload?.description || '').length;
+      let msg = '✅ 采集成功！商品「' + (res.payload?.title || '') + '」已回传（' + n + ' 个 SKU）';
+      // 附诊断：图片数 / 描述长度
+      msg += '\n图片：' + imgN + ' 张｜描述：' + descLen + ' 字';
+      if (imgN === 0) {
+        msg += '\n⚠️ 未抓到图片（可能页面未完全加载或风控），请刷新商品页重试';
+      }
+      setStatus('ok', msg);
     }
   } catch (err) {
     setStatus('err', '采集失败：' + (err?.message || '请确认已打开淘宝/天猫商品页'));

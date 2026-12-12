@@ -25,13 +25,18 @@ async function extractFromActiveTab() {
     func: () => {
       const fn = window.__supplybridgeCollect__;
       if (typeof fn !== 'function') return { ok: false, error: '采集脚本未就绪，请刷新商品页后重试' };
-      return { ok: true, data: fn() };
+      const data = fn();
+      // 附带诊断信息，便于排查图片/描述采集不全
+      const diag = typeof window.__supplybridgeDiagnostics__ === 'function'
+        ? window.__supplybridgeDiagnostics__()
+        : null;
+      return { ok: true, data, diag };
     },
   });
 
   const r = result && result[0] && result[0].result;
   if (!r || !r.ok) throw new Error(r?.error || '提取失败');
-  return r.data;
+  return r;
 }
 
 /** 回传数据到 SupplyBridge。 */
@@ -64,9 +69,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message && message.type === 'SUPPLYBRIDGE_COLLECT') {
     (async () => {
       try {
-        const payload = await extractFromActiveTab();
-        const result = await postToApi(payload);
-        sendResponse({ ok: true, data: result, payload });
+        const { data, diag } = await extractFromActiveTab();
+        const result = await postToApi(data);
+        sendResponse({ ok: true, data: result, payload: data, diag });
       } catch (err) {
         sendResponse({ ok: false, error: err?.message || '采集失败' });
       }
