@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus';
 import { collectionApi, type CollectedProduct } from '../../api/collection';
 import { integrationsApi } from '../../api/integrations';
 import HelpTip from '../../components/HelpTip.vue';
+import { useAuthStore } from '../../stores/auth';
 
 const urlInput = ref('');
 const collecting = ref(false);
@@ -16,6 +17,26 @@ const publishStoreId = ref<Record<string, string>>({});
 
 // 浏览器插件要回传的后端地址：优先取当前环境配置，本地用 13000。
 const apiBase = import.meta.env.VITE_API_BASE_URL || window.location.origin;
+
+const auth = useAuthStore();
+
+async function copyToken() {
+  try {
+    await navigator.clipboard.writeText(auth.accessToken);
+    ElMessage.success('Token 已复制到剪贴板');
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制');
+  }
+}
+
+async function copyApiBase() {
+  try {
+    await navigator.clipboard.writeText(apiBase);
+    ElMessage.success('后端地址已复制到剪贴板');
+  } catch {
+    ElMessage.error('复制失败，请手动选中复制');
+  }
+}
 
 async function loadList() {
   loading.value = true;
@@ -115,10 +136,20 @@ onMounted(() => {
         <p>由于淘宝/天猫对服务器直连有反爬风控，单链接采集需通过浏览器插件完成：</p>
         <ol style="padding-left: 20px; margin: 8px 0">
           <li>安装浏览器扩展（Chrome/Edge），见项目 <code>apps/browser-extension</code> 目录的 README。</li>
-          <li>在扩展里填后端地址（<code>{{ apiBase }}</code>）和登录 Token。</li>
+          <li>在扩展里填后端地址和登录 Token（下方两个按钮一键复制，粘贴到扩展设置里即可）。</li>
           <li>打开淘宝/天猫商品页，点扩展图标「一键采集」。</li>
           <li>采集成功后，商品会出现在下方列表，即可改价、发布。</li>
         </ol>
+
+        <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+          <span style="color: var(--sb-body)">后端地址：</span>
+          <el-tag>{{ apiBase }}</el-tag>
+          <el-button size="small" @click="copyApiBase">复制地址</el-button>
+        </div>
+        <div style="margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+          <span style="color: var(--sb-body)">登录 Token：</span>
+          <el-button type="primary" size="small" @click="copyToken">复制 Token</el-button>
+        </div>
       </div>
     </el-card>
 
