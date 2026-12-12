@@ -90,8 +90,8 @@ class SupplyBridge_Admin_Page {
 		if (!current_user_can('manage_woocommerce')) {
 			return;
 		}
-		$s = $this->settings->all();
 		$notices = $this->handle_actions();
+		$s = $this->settings->all();
 		?>
 		<div class="wrap">
 			<h1><?php esc_html_e('SupplyBridge 连接设置', 'supplybridge'); ?></h1>
