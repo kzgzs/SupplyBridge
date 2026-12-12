@@ -774,6 +774,26 @@
         }
         return out;
       })(),
+      // 精确列出 #skuOptionsArea 下每个 .skuItem 的「标题 + 全部选项值」（含 disabled 状态）
+      skuGroups: (() => {
+        const area = document.querySelector('#skuOptionsArea');
+        if (!area) return [];
+        const groups = [];
+        for (const g of area.querySelectorAll('.skuItem, [class*="skuItem"]')) {
+          const titleEl = g.querySelector('[class*="f-els-2"]');
+          const title = (titleEl?.textContent || '').replace(/\s+/g, '').trim();
+          // 该 skuItem 内所有 valueItemText（选项）
+          const options = [];
+          for (const opt of g.querySelectorAll('[class*="valueItemText"]')) {
+            const cls = typeof opt.className === 'string' ? opt.className : '';
+            const t = (opt.textContent || '').replace(/\s+/g, ' ').trim();
+            const disabled = !!opt.closest('[class*="disabled"], [class*="unselectable"], [class*="sold-out"], [class*="soldOut"], [class*="noStock"], [class*="out-of-stock"], [class*="unavailable"]');
+            options.push({ cls: cls.slice(0, 50), text: t, disabled });
+          }
+          groups.push({ title, options });
+        }
+        return groups;
+      })(),
       // 库存探测：页面里可能暴露库存数据的线索
       stockProbe: (() => {
         const probe = { quantityTip: [], stockTexts: [], scripts: [], windowStock: null };
