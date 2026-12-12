@@ -56,52 +56,117 @@
     return '';
   }
 
-  /** 提取主图列表。 */
+  /**
+   * 从页面全局 JSON（window.__INIT_DATA__ 等）递归提取图片 URL。
+   * 淘宝/天猫把主图列表放在这些全局对象里，比 DOM 更可靠。
+   */
+  function collectImagesFromObject(obj, out, depth) {
+    if (!obj || depth > 6 || out.length >= 20) return;
+    if (typeof obj === 'string') {
+      const clean = normalizeImageUrl(obj);
+      if (clean && !out.includes(clean)) out.push(clean);
+      return;
+    }
+    if (Array.isArray(obj)) {
+      for (const v of obj) collectImagesFromObject(v, out, depth + 1);
+      return;
+    }
+    if (typeof obj === 'object') {
+      for (const k of Object.keys(obj)) {
+        const v = obj[k];
+        // 优先命中明确的图片字段
+        if (
+          /^images?$|^pics?$|^imageUrl$|^imgUrl$|^picUrl$|^mainPic$|^itemImages?$/i.test(k) &&
+          typeof v === 'string'
+        ) {
+          const clean = normalizeImageUrl(v);
+          if (clean && !out.includes(clean)) out.push(clean);
+          continue;
+        }
+        collectImagesFromObject(v, out, depth + 1);
+      }
+    }
+  }
+
+  /** 提取主图列表：优先全局 JSON，其次 DOM 缩略图/主图。 */
   function extractImages() {
     const urls = [];
-    // 天猫/淘宝主图轮播
-    const imgSelectors = [
-      '#J_UlThumb img',          // 淘宝缩略图
-      '.tb-thumb img',
-      '.tm-m-photos img',
-      '.tb-booth img',           // 主图
-      '#J_ImgBooth',
-      '.picZoomer img',
-      '.tb-gallery img',
+
+    // 1) 从页面全局数据提取（最可靠）
+    const initSources = [
+      window.__INIT_DATA__,
+      window.__INITIAL_DATA__,
+      window.__NEXT_DATA__,
+      window.g_config,
+      window.goldlog,
+      window.__TPL_DATA__,
     ];
     const seen = new Set();
-    for (const sel of imgSelectors) {
-      const els = document.querySelectorAll(sel);
-      for (const el of els) {
-        const src =
-          el.getAttribute('data-src') ||
-          el.getAttribute('src') ||
-          el.getAttribute('data-ks-lazyload');
-        if (!src) continue;
-        // 缩略图 URL 通常可去掉尺寸后缀得到原图
-        const clean = normalizeImageUrl(src);
-        if (clean && !seen.has(clean)) {
-          seen.add(clean);
-          urls.push(clean);
-        }
-        if (urls.length >= 10) break;
+    const fromJson = [];
+    for (const src of initSources) {
+      if (!src) continue;
+      collectImagesFromObject(src, fromJson, 0);
+    }
+    for (const u of fromJson) {
+      if (!seen.has(u)) {
+        seen.add(u);
+        urls.push(u);
       }
       if (urls.length >= 10) break;
     }
-    return urls;
+
+    // 2) DOM 兜底：天猫/淘宝主图轮播
+    if (urls.length === 0) {
+      const imgSelectors = [
+        '#J_UlThumb img',          // 淘宝缩略图
+        '.tb-thumb img',
+        '.tm-m-photos img',
+        '.tb-booth img',           // 主图
+        '#J_ImgBooth',
+        '.picZoomer img',
+        '.tb-gallery img',
+        '.PicGallery--content img',
+        '.slick-slide img',
+      ];
+      for (const sel of imgSelectors) {
+        const els = document.querySelectorAll(sel);
+        for (const el of els) {
+          const src =
+            el.getAttribute('data-src') ||
+            el.getAttribute('src') ||
+            el.getAttribute('data-ks-lazyload') ||
+            el.getAttribute('data-lazyload');
+          if (!src) continue;
+          const clean = normalizeImageUrl(src);
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            urls.push(clean);
+          }
+          if (urls.length >= 10) break;
+        }
+        if (urls.length >= 10) break;
+      }
+    }
+
+    return urls.slice(0, 10);
   }
 
-  /** 去掉淘宝 CDN 图片的尺寸/裁剪后缀。 */
+  /** 去掉淘宝 CDN 图片的尺寸/裁剪后缀，兼容 `.jpg_60x60q90.jpg` 与 `_60x60q90.jpg` 两种格式。 */
   function normalizeImageUrl(src) {
-    let s = src.replace(/^\/\//, 'https://');
+    let s = String(src || '').trim();
+    if (!s) return null;
+    s = s.replace(/^\/\//, 'https://');
     if (!/^https?:\/\//.test(s)) {
       if (s.startsWith('/')) s = window.location.origin + s;
       else return null;
     }
     // 过滤明显的占位/图标
-    if (/avatar|logo|icon|iconfont|blank\.gif|\.ico$/i.test(s)) return null;
-    s = s.replace(/_(\d+x\d+)(q\d+)?(?:xz)?\.(jpg|jpeg|png|webp)/i, '.$2');
-    s = s.replace(/\.(jpg|jpeg|png|webp)_(\d+x\d+).*$/i, '.$1');
+    if (/avatar|logo|iconfont|blank\.gif|\.ico$/i.test(s)) return null;
+    if (/icon/i.test(s) && !/\.(jpg|jpeg|png|webp)/i.test(s)) return null;
+    // 淘宝缩略图后缀：img.alicdn.com/xxx.jpg_60x60q90.jpg → xxx.jpg
+    s = s.replace(/\.(jpg|jpeg|png|webp)_?\d+x\d+(?:q\d+)?(?:xz)?\.(jpg|jpeg|png|webp)$/i, '.$1');
+    // 也兼容 _60x60q90. 这种下划线开头的旧格式
+    s = s.replace(/_(\d+x\d+)(?:q\d+)?(?:xz)?\.(jpg|jpeg|png|webp)$/i, '.$2');
     return s;
   }
 
@@ -147,13 +212,25 @@
       const skuBase = init.skuBase?.skus || init.item?.skuList || init.sku?.skus || null;
       if (Array.isArray(skuBase) && skuBase.length) {
         for (const s of skuBase) {
-          const name = s.names || s.name || s.propPath || '';
-          const p = s.price || s.priceCent ? String(s.priceCent / 100) : null;
-          if (!p && !s.price) continue;
+          // names 可能是数组（['颜色:红','尺码:M']）或字符串
+          const rawName = s.names || s.name || s.propPath || '';
+          const name = Array.isArray(rawName) ? rawName.join(' / ') : String(rawName || title).trim();
+          // 淘宝价格字段可能是 price（分）或 priceCent（分）或 salePrice（元）
+          let priceStr = null;
+          if (s.priceCent !== undefined && s.priceCent !== null) {
+            priceStr = String(Number(s.priceCent) / 100);
+          } else if (s.price !== undefined && s.price !== null) {
+            const num = Number(s.price);
+            priceStr = String(num > 100000 ? num / 100 : num);
+          } else if (s.salePrice !== undefined && s.salePrice !== null) {
+            priceStr = String(s.salePrice);
+          }
+          if (!priceStr) priceStr = price || null;
+          if (!priceStr) continue;
           skus.push({
-            name: String(name || title).trim(),
+            name: name,
             imageUrl: s.image ? normalizeImageUrl(s.image) || mainImage : mainImage,
-            sourcePrice: String(p || s.price || price || 0),
+            sourcePrice: priceStr,
             stock: Number(s.stock ?? s.quantity ?? 0) || 0,
           });
         }
@@ -194,10 +271,53 @@
     ];
   }
 
-  /** 从 DOM 提取描述。 */
+  /** 从全局 JSON 里递归查找描述类字段。 */
+  function collectDescriptionFromObject(obj, out, depth) {
+    if (!obj || depth > 6 || out.value) return;
+    if (typeof obj === 'string') return;
+    if (Array.isArray(obj)) {
+      for (const v of obj) collectDescriptionFromObject(v, out, depth + 1);
+      return;
+    }
+    if (typeof obj === 'object') {
+      for (const k of Object.keys(obj)) {
+        if (/^(desc|description|subTitle|subtitle|slogan|sellingPoint|卖点|详情)$/i.test(k) && typeof obj[k] === 'string') {
+          const t = obj[k].trim();
+          if (t.length > 4) {
+            out.value = t;
+            return;
+          }
+        }
+        collectDescriptionFromObject(obj[k], out, depth + 1);
+      }
+    }
+  }
+
+  /** 提取描述：优先全局 JSON 里的 desc/description/sellingPoint，其次 meta description，最后 <title>。 */
   function extractDescription() {
+    // 1) 全局 JSON
+    const initSources = [
+      window.__INIT_DATA__,
+      window.__INITIAL_DATA__,
+      window.__NEXT_DATA__,
+      window.g_config,
+      window.goldlog,
+    ];
+    const found = { value: '' };
+    for (const src of initSources) {
+      if (!src) continue;
+      collectDescriptionFromObject(src, found, 0);
+      if (found.value) break;
+    }
+    if (found.value) return found.value;
+
+    // 2) meta description
     const m = document.querySelector('meta[name="description"]');
-    return m ? m.content.trim() : '';
+    if (m && m.content && m.content.trim()) return m.content.trim();
+
+    // 3) <title> 兜底
+    const t = document.querySelector('title');
+    return t && t.textContent ? t.textContent.trim() : '';
   }
 
   /** 组装并返回结构化商品数据。 */
