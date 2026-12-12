@@ -878,6 +878,45 @@
         }
         return probe;
       })(),
+      // 价格映射探测：天猫新版 SSR 详情页的 SKU 独立价格（skuId→price）可能藏在
+      // 全局变量（__INIT_DATA__ 的 skuBase/skuCore 等）或内嵌 <script> 里。
+      // 用于判断「配置一~八」各档独立价格能否静态抓到，而非只能靠点击刷新。
+      priceProbe: (() => {
+        const probe = { globalHits: [], scriptSnippets: [] };
+        // 1) 全局变量里含 sku 价格映射的键
+        try {
+          for (const k of Object.keys(window)) {
+            if (probe.globalHits.length >= 12) break;
+            if (!/^(__INIT|__NEXT|g_config|g_|item|detail|sku|data|TShop)/i.test(k)) continue;
+            let v;
+            try { v = window[k]; } catch (e) { continue; }
+            if (v && typeof v === 'object') {
+              const s = JSON.stringify(v).slice(0, 300000);
+              if (/skuMap|skuCore|skuId|priceCent|salePrice|priceRange|skuPrice/i.test(s)) {
+                // 截取含价格关键词的片段
+                let snippet = '';
+                const mi = s.search(/skuMap|skuCore|skuId|priceCent|salePrice|priceRange|skuPrice/i);
+                if (mi >= 0) snippet = s.slice(Math.max(0, mi - 60), mi + 200);
+                probe.globalHits.push({ key: k, snippet });
+              }
+            }
+          }
+        } catch (e) { probe.globalHits.push({ key: 'error', snippet: e.message }); }
+        // 2) 内嵌 <script> 里含 sku 价格映射的片段
+        for (const sc of document.querySelectorAll('script')) {
+          if (probe.scriptSnippets.length >= 5) break;
+          const txt = sc.textContent || '';
+          if (!txt) continue;
+          const idx = txt.search(/skuMap|skuCore|priceCent|priceRange|skuPrice|skuId/i);
+          if (idx >= 0) {
+            probe.scriptSnippets.push({
+              type: sc.type || 'text',
+              snippet: txt.slice(Math.max(0, idx - 100), idx + 260),
+            });
+          }
+        }
+        return probe;
+      })(),
       imageCount: extractImages().length,
       imageUrls: extractImages().slice(0, 5),
       descriptionLength: (fullPayload.description || '').length,
