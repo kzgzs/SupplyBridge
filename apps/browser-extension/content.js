@@ -212,23 +212,29 @@
 
   /** 提取价格（淘宝/天猫 PC 或移动页）。 */
   function extractPrice() {
+    // 1) 天猫新版 SKU 面板价格（精准，优先）：
+    //    highlightPrice=优惠后(到手价)  subPrice=优惠前(原价)  normalPrice=容器
+    const subPrice = document.querySelector('[class*="subPrice"], [class*="sub-price"]');
+    if (subPrice) {
+      const t = subPrice.textContent || '';
+      const m = t.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
+      if (m) return m[1]; // 优惠前原价
+    }
+    const hlPrice = document.querySelector('[class*="highlightPrice"], [class*="highlight-price"]');
+    if (hlPrice) {
+      const t = hlPrice.textContent || '';
+      const m = t.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
+      if (m) return m[1]; // 优惠后到手价
+    }
+
+    // 2) 传统淘宝/天猫价格选择器
     const priceSelectors = [
-      '.tb-rmb-num',            // 淘宝 PC 价格
+      '.tb-rmb-num',
       '.tm-price',
       '.tb-price .tb-rmb-num',
       '.tm-promo-price .tm-price',
       '.default-price',
       '.price-value',
-      // 天猫新版（诊断里看到的 GeneralSkuPanel/rightWrap 结构）
-      '[class*="priceText"]',
-      '[class*="PriceText"]',
-      '[class*="price-text"]',
-      '[class*="priceNum"]',
-      '[class*="price-num"]',
-      '[class*="finalPrice"]',
-      '[class*="final-price"]',
-      '[class*="originalPrice"]',
-      '[class*="original-price"]',
     ];
     for (const sel of priceSelectors) {
       let els;
@@ -240,12 +246,12 @@
       for (const el of els) {
         const t = el?.textContent?.trim();
         if (!t) continue;
-        // 匹配「￥1215」或「1215」或「1215.00」
         const m = t.match(/[¥￥]\s*(\d+(?:\.\d{1,2})?)/) || t.match(/^(\d+(?:\.\d{1,2})?)$/);
         if (m) return m[1];
       }
     }
-    // 尝试从全局数据提取
+
+    // 3) 从全局数据提取
     const init = window.__INIT_DATA__ || window.__INITIAL_DATA__ || null;
     const price =
       init?.priceInfo?.price ||
@@ -253,14 +259,11 @@
       init?.detailData?.price;
     if (price !== undefined && price !== null) return String(price);
 
-    // 兜底：从含「优惠前/￥/¥」的文本里提取价格（天猫新版 SKU 面板）
-    const textCandidates = Array.from(
-      document.querySelectorAll('.GeneralSkuPanel, [id*="SkuPanel"], [class*="SkuPanel"], [class*="price"]')
-    );
-    for (const el of textCandidates) {
-      const t = el?.textContent || '';
-      // 优先「优惠前￥1215」这种明确价格
-      const m = t.match(/(?:优惠前|券后|到手价|售价)[^\d]*[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
+    // 4) 兜底：从 SKU 面板「优惠前/优惠后」文本提取
+    const panel = document.querySelector('#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"]');
+    if (panel) {
+      const t = panel.textContent || '';
+      const m = t.match(/优惠前[^\d]*[¥￥]\s*(\d+(?:\.\d{1,2})?)/) || t.match(/优惠后[^\d]*[¥￥]\s*(\d+(?:\.\d{1,2})?)/);
       if (m) return m[1];
     }
     return null;
@@ -338,7 +341,7 @@
         name: title,
         imageUrl: mainImage,
         sourcePrice: price || '0',
-        stock: 0,
+        stock: detectStockFallback(),
       },
     ];
   }
@@ -418,14 +421,37 @@
       if (combos.length > 200) break;
     }
 
-    // 生成 SKU（价格用主价格）
+    // 生成 SKU（价格用主价格；库存用「有货→兜底库存」映射，
+    // 天猫/淘宝 PC 页只暴露「有货/无货」状态、不公开精确库存数）
+    const stockValue = detectStockFallback();
     return combos.slice(0, 200).map((c) => ({
       name: c.name,
       imageUrl: mainImage,
       sourcePrice: price || '0',
-      stock: 0,
+      stock: stockValue,
       attributes: c.attrs,
     }));
+  }
+
+  /**
+   * 探测当前商品的库存兜底值。
+   * 天猫/淘宝 PC 详情页不公开精确库存，只给「有货/无货」状态（quantityTip 节点）。
+   * 有货 → 返回兜底库存（999），无货 → 返回 0。
+   */
+  function detectStockFallback() {
+    const DETECT_STOCK = 999;
+    const panel = document.querySelector('#skuOptionsArea, #SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel');
+    if (!panel) return DETECT_STOCK;
+    const tips = Array.from(panel.querySelectorAll('[class*="quantityTip"], [class*="stock"], [class*="inventory"]'));
+    for (const el of tips) {
+      const t = (el.textContent || '').replace(/\s+/g, '').trim();
+      // 明确「无货/缺货/下架」→ 0
+      if (/无货|缺货|售罄|下架|sold.?out/i.test(t)) return 0;
+      // 明确「有货/现货」→ 兜底库存
+      if (/有货|现货|in.?stock/i.test(t)) return DETECT_STOCK;
+    }
+    // 未探测到状态时，默认视为有货
+    return DETECT_STOCK;
   }
 
   /**
