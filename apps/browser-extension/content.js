@@ -523,15 +523,20 @@
 
   /** 诊断：dump 页面关键信息，用于排查采集不到图片/描述的问题。 */
   function buildDiagnostics() {
+    const fullPayload = buildPayload();
     const info = {
       url: window.location.href,
       host: window.location.hostname,
       title: extractTitle(),
+      // 价格（SKU 第一个的 sourcePrice，便于确认价格是否取对）
+      price: extractPrice(),
+      skuPrice: (fullPayload.skus && fullPayload.skus[0]) ? fullPayload.skus[0].sourcePrice : null,
+      skuCount: (fullPayload.skus || []).length,
       imageCount: extractImages().length,
       imageUrls: extractImages().slice(0, 5),
-      descriptionLength: (extractDescription() || '').length,
-      descriptionPreview: (extractDescription() || '').slice(0, 200),
-      detailImageCount: extractDetail().detailImages.length,
+      descriptionLength: (fullPayload.description || '').length,
+      descriptionPreview: (fullPayload.description || '').slice(0, 300),
+      detailImageCount: fullPayload.detailImages.length,
       detailContainerFound: !!(
         document.getElementById('J_DivItemDesc') ||
         document.getElementById('description') ||
