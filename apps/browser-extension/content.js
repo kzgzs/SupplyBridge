@@ -391,18 +391,38 @@
   /** 提取天猫「参数信息」+「尺码信息」等 tab 里的结构化文字，作为详细描述补充。 */
   function extractSpecText() {
     const parts = [];
-    // 天猫 tabDetailItem 里 paramsInfoArea / 尺码信息 等区块
-    const blocks = document.querySelectorAll('.tabDetailItem, .tabDetailItem--vGqV7O5F, [class*="paramsInfo"], [class*="sizeDesc"]');
     const seen = new Set();
-    for (const b of blocks) {
-      const txt = (b.textContent || '').replace(/\s+/g, ' ').trim();
-      // 过滤太短或纯标题的区块
-      if (txt.length < 8 || seen.has(txt)) continue;
-      // 排除评价/推荐/标题等无关区块
-      if (/^(用户评价|图文详情|参数信息|尺码信息|本店推荐|看了又看|店铺推荐)/.test(txt) && txt.length < 30) continue;
-      seen.add(txt);
-      parts.push(txt);
+
+    // 策略：精准抓「参数信息」「尺码信息」「图文详情」三个 tab 区块，
+    // 排除「用户评价」「问大家」「本店推荐」「看了又看」等无关区块。
+    // 天猫结构：每个 tab 是 .tabDetailItem，内含 .tabDetailItemTitle（标题）+ 内容。
+    const items = document.querySelectorAll('.tabDetailItem');
+    for (const item of items) {
+      // 先找该区块的标题，判断是否是要的区块
+      const titleEl = item.querySelector('.tabDetailItemTitle, [class*="tabDetailItemTitle"]');
+      const title = (titleEl?.textContent || '').replace(/\s+/g, ' ').trim();
+      const keep = /参数信息|尺码信息|图文详情/.test(title);
+      if (!keep) continue;
+
+      const txt = (item.textContent || '').replace(/\s+/g, ' ').trim();
+      // 去掉标题本身，避免重复
+      const body = title ? txt.replace(title, '').trim() : txt;
+      if (body.length < 4 || seen.has(body)) continue;
+      seen.add(body);
+      parts.push(body);
     }
+
+    // 兜底：如果没有命中 tab 结构，退回抓 paramsInfo / sizeDesc 区块
+    if (!parts.length) {
+      const blocks = document.querySelectorAll('[class*="paramsInfo"], [class*="sizeDesc"]');
+      for (const b of blocks) {
+        const txt = (b.textContent || '').replace(/\s+/g, ' ').trim();
+        if (txt.length < 8 || seen.has(txt)) continue;
+        seen.add(txt);
+        parts.push(txt);
+      }
+    }
+
     return parts.join('\n');
   }
 
