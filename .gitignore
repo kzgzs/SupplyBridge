@@ -70,3 +70,6 @@ supplybridge-deploy.zip
 
 # 本地部署包（体积大，不入库）
 supplybridge-deploy-*.zip
+
+# AI 工作日志与记忆（本地工作记录，不入库）
+.workbuddy/
