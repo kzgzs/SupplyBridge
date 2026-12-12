@@ -299,7 +299,16 @@ class SupplyBridge_Product_Service {
 		$product->save();
 
 		// 7) 诊断日志：记录变体创建结果，便于排查「没有符合选择条件」。
-		$children = $product->get_children();
+		//    注意：不能依赖 $product->get_children()——WC_Product_Variable 对 children 有对象级缓存，
+		//    第 4 步删除旧变体后缓存可能未失效，导致这里读到空的旧列表，误报 variation_cnt=0。
+		//    这里改用直接查 DB，拿真实变体数量。
+		$children = get_posts(array(
+			'post_type'      => 'product_variation',
+			'post_parent'    => $product->get_id(),
+			'posts_per_page' => -1,
+			'post_status'    => 'any',
+			'fields'         => 'ids',
+		));
 		$sample   = array();
 		foreach ($children as $i => $cid) {
 			if ($i >= 2) {
