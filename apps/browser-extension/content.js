@@ -367,14 +367,27 @@
       '#J_DivItemDesc',            // 淘宝详情
       '#description',              // 通用
       '#J_Detail',                 // 天猫
+      '#J_DescContent',
+      '#detail',
       '.J_DivItemDesc',
       '.tb-detail',
       '.content-detail',
       '.detail-content',
+      '.descContent',
+      '.J_DetailSection',
       '[class*="detailContent"]',
       '[class*="DetailContent"]',
       '[class*="descContent"]',
       '[class*="DescContent"]',
+      '[class*="detail-content"]',
+      '[class*="detail_desc"]',
+      '[class*="itemDetail"]',
+      '[class*="item-detail"]',
+      '[class*="J_Detail"]',
+      '[id*="detail"]',
+      '[id*="Detail"]',
+      '[id*="desc"]',
+      '[id*="Desc"]',
     ];
     let container = null;
     for (const sel of containerSelectors) {
@@ -383,7 +396,11 @@
       } catch (e) {
         container = null;
       }
-      if (container) break;
+      // 要求容器内确实有图片（详情区应是图文），否则继续找下一个
+      if (container && container.querySelectorAll && container.querySelectorAll('img').length > 0) {
+        break;
+      }
+      container = null;
     }
 
     if (!container) {
@@ -400,6 +417,7 @@
         el.getAttribute('data-ks-lazyload') ||
         el.getAttribute('data-lazyload') ||
         el.getAttribute('data-original') ||
+        el.getAttribute('data-echo') ||
         el.getAttribute('src') ||
         '';
       const clean = normalizeImageUrl(src);
@@ -467,6 +485,41 @@
       allAlicdnImgCount: Array.from(document.querySelectorAll('img'))
         .filter((el) => /alicdn\.com|taobaocdn\.com|tbcdn\.cn/i.test(el.getAttribute('src') || el.getAttribute('data-src') || ''))
         .length,
+      // 页面上所有图片的域名分布（看详情图是否在别的域名）
+      imgDomainDist: (() => {
+        const dist = {};
+        for (const el of document.querySelectorAll('img')) {
+          const src = el.getAttribute('src') || el.getAttribute('data-src') || el.getAttribute('data-ks-lazyload') || el.getAttribute('data-original') || '';
+          if (!src) continue;
+          try {
+            const host = new URL(src.replace(/^\/\//, 'https://'), window.location.origin).hostname;
+            dist[host] = (dist[host] || 0) + 1;
+          } catch (e) {}
+        }
+        return dist;
+      })(),
+      // 页面上所有 iframe（详情常是跨域 iframe 加载）
+      iframes: Array.from(document.querySelectorAll('iframe')).map((f) => ({
+        id: f.id || '',
+        cls: f.className || '',
+        src: (f.getAttribute('src') || f.getAttribute('data-src') || '').slice(0, 120),
+      })).slice(0, 20),
+      // 页面上 id/class 含 desc/detail 的元素（前 30 个）
+      descLikeElements: (() => {
+        const out = [];
+        for (const el of document.querySelectorAll('[id], [class]')) {
+          const id = el.id || '';
+          const cls = typeof el.className === 'string' ? el.className : '';
+          const key = id + ' ' + cls;
+          if (/desc|detail|Desc|Detail|descContent|detailContent/i.test(key)) {
+            const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+            const imgCount = el.querySelectorAll ? el.querySelectorAll('img').length : 0;
+            out.push({ id, cls: cls.slice(0, 80), imgCount, text });
+            if (out.length >= 30) break;
+          }
+        }
+        return out;
+      })(),
       // 详情容器是否存在
       descContainerIds: [
         'J_DivItemDesc',
