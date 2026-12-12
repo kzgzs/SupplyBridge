@@ -54,16 +54,22 @@ class SupplyBridge_Product_Service {
 			$product->set_status('publish');
 		} else {
 			$product->set_name($title);
-			// 幂等更新时，若目标应为可变商品但旧商品是简单类型（或反之），需重建为正确类型。
-			// 否则 apply_variations 的 instanceof 判断失败，变体永远建不出来。
+			// 幂等更新时，若旧商品类型与目标不一致（简单↔可变），先删除旧商品再按新类型重建，
+			// 确保 apply_variations 的 instanceof 判断能命中 WC_Product_Variable。
+			// 注意：不能用 new WC_Product_Variable()->set_id() 原地改类型——那会丢失旧 props 且
+			// 后续 save() 可能触发致命错误（空 name/status）。这里走「删旧建新」最稳妥。
 			if ($is_variable && !($product instanceof WC_Product_Variable)) {
-				$old_id   = $product->get_id();
-				$product  = new WC_Product_Variable();
-				$product->set_id($old_id);
+				$old_id = $product->get_id();
+				wp_delete_post($old_id, true);
+				$product = new WC_Product_Variable();
+				$product->set_name($title);
+				$product->set_status('publish');
 			} elseif (!$is_variable && !($product instanceof WC_Product_Simple)) {
-				$old_id   = $product->get_id();
-				$product  = new WC_Product_Simple();
-				$product->set_id($old_id);
+				$old_id = $product->get_id();
+				wp_delete_post($old_id, true);
+				$product = new WC_Product_Simple();
+				$product->set_name($title);
+				$product->set_status('publish');
 			}
 		}
 

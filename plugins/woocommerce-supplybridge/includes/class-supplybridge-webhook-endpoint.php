@@ -87,7 +87,22 @@ class SupplyBridge_Webhook_Endpoint {
 		if (!is_array($body)) {
 			$body = array();
 		}
-		$result = $this->product->apply($body);
+
+		// 兜底捕获任何 PHP 异常/错误，避免 apply() 内部抛错触发 WordPress 核心 wp_die() 白屏，
+		// 改为返回结构化错误，并把真实错误写入日志便于定位。
+		try {
+			$result = $this->product->apply($body);
+		} catch (\Throwable $e) {
+			$this->logger->error('商品发布异常', array(
+				'message' => $e->getMessage(),
+				'file'    => $e->getFile(),
+				'line'    => $e->getLine(),
+			));
+			$result = array(
+				'ok'    => false,
+				'error' => '商品发布异常：' . $e->getMessage(),
+			);
+		}
 		return new WP_REST_Response($result, $result['ok'] ? 200 : 400);
 	}
 }
