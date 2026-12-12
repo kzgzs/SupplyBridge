@@ -344,59 +344,63 @@
   }
 
   /**
-   * 从天猫 SKU 面板 DOM 抓多规格变体。
-   * 天猫 SKU 面板结构：属性组（如「颜色」「尺码」），每组内是选项按钮。
-   * 通过识别「属性标题 + 同级选项」来穷举组合，价格用主价格（天猫多数组合无独立价）。
+   * 从天猫/淘宝 SKU 面板 DOM 抓多规格变体。
+   *
+   * 天猫/淘宝新版 SKU 面板结构（实测）：
+   *   #skuOptionsArea.root--xxx
+   *     └ div.skuItem--xxx          （每个属性组）
+   *         ├ span.f-els-2           → 属性标题（「颜色分类」「尺码」）
+   *         └ span.valueItemText--xxx → 选项值（「洛苏粉【冰肌玉骨】」「XS 建议94斤以下」）
+   *   干扰项：cornerText（多人加购）、无类名 div（切换大图模式）、quantityTip（有货）需过滤。
    */
   function extractSkusFromSkuPanel(title, mainImage, price) {
-    // 定位 SKU 面板
+    // 定位 SKU 面板（优先新版 #skuOptionsArea，兜底旧结构）
     const panel = document.querySelector(
-      '#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]'
+      '#skuOptionsArea, #SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]'
     );
     if (!panel) return [];
 
-    // 属性维度：识别「标题元素 + 紧随其后的选项列表」。
-    // 天猫属性标题常见类名：skuItemName / sku-item-name / skuTitle 等；选项：skuItem / sku-property-item 等。
     const dims = [];
-    const candidates = panel.querySelectorAll('[class*="sku"], [class*="Sku"], [class*="SKU"]');
-    // 先收集所有「看起来像属性标题」的元素（短文本，如「颜色」「尺码」）
-    const titleEls = [];
-    for (const el of candidates) {
-      const cls = typeof el.className === 'string' ? el.className : '';
-      const t = (el.textContent || '').replace(/\s+/g, '').trim();
-      // 标题特征：类名含 name/title/label，且文本短（≤4字），且本身不含 ¥
-      if (/(name|title|label|Name|Title|Label)/.test(cls) && t.length <= 4 && t.length >= 1 && !/[¥￥\d]/.test(t)) {
-        titleEls.push({ el, name: t });
-      }
-    }
+    const seenDimNames = new Set();
 
-    // 对每个标题，找其父容器内的选项按钮
-    for (const { el: titleEl, name: dimName } of titleEls) {
-      const container = titleEl.parentElement;
-      if (!container) continue;
-      const options = [];
-      const optionEls = container.querySelectorAll('[class*="sku"], [class*="Sku"], a, li, span, div');
+    // 属性组：优先 .skuItem；新版面板也可能直接平铺 f-els-2 标题
+    const groups = panel.querySelectorAll('.skuItem, [class*="skuItem"]');
+    const groupEls = groups.length
+      ? Array.from(groups)
+      : [panel]; // 无 .skuItem 时，退化为整个面板范围内扫
+
+    for (const group of groupEls) {
+      // 属性标题：f-els-2（「颜色分类」「尺码」），排除「数量」
+      const titleEl = group.querySelector('[class*="f-els-2"]');
+      if (!titleEl) continue;
+      const dimName = (titleEl.textContent || '').replace(/\s+/g, '').trim();
+      if (!dimName) continue;
+      if (dimName === '数量') continue; // 「数量」不是变体维度
+      if (seenDimNames.has(dimName)) continue;
+
+      // 选项值：valueItemText；过滤 cornerText（多人加购）等干扰
+      const optionEls = group.querySelectorAll('[class*="valueItemText"]');
+      const values = [];
       for (const opt of optionEls) {
-        // 跳过标题自身
-        if (opt === titleEl) continue;
         const cls = typeof opt.className === 'string' ? opt.className : '';
-        const t = (opt.textContent || '').replace(/\s+/g, '').trim();
-        // 选项特征：文本短（≤10字），非标题，不含 ¥/价格，且类名不含 name/title/label
-        if (t.length === 0 || t.length > 10) continue;
-        if (/[¥￥]/.test(t)) continue;
-        if (/(name|title|label|Name|Title|Label)/.test(cls)) continue;
-        // 过滤纯数字/符号
-        if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(t)) continue;
-        if (options.includes(t)) continue;
-        options.push(t);
+        if (/cornerText/i.test(cls)) continue; // 「多人加购」角标
+        const t = (opt.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!t) continue;
+        const cleaned = cleanSkuOptionValue(dimName, t);
+        if (!cleaned || values.includes(cleaned)) continue;
+        values.push(cleaned);
       }
-      if (options.length >= 2) {
-        dims.push({ name: dimName, values: options });
+      if (values.length >= 2) {
+        seenDimNames.add(dimName);
+        dims.push({ name: dimName, values });
       }
     }
 
-    // 没有识别出 2 个及以上维度，退回空（让上层兜底）
+    // 没有识别出维度，退回空（让上层兜底）
     if (dims.length < 1) return [];
+
+    // 至少有一个维度，才生成变体（单维度也算，如只有颜色）
+    // 但单维度且选项 < 2 时无意义，已在上面 values.length >= 2 过滤
 
     // 穷举组合（最多 200 个变体，避免爆炸）
     let combos = [{ name: '', attrs: [] }];
@@ -422,6 +426,30 @@
       stock: 0,
       attributes: c.attrs,
     }));
+  }
+
+  /**
+   * 清洗 SKU 选项值文本。
+   * 尺码类选项常带建议体重（「XS 建议94斤以下」→「XS」）；
+   * 颜色类选项保留完整（「洛苏粉【冰肌玉骨】」）。
+   *
+   * @param {string} dimName 维度名（如「颜色分类」「尺码」）。
+   * @param {string} value 原始选项文本。
+   * @return {string} 清洗后的选项值，空串表示应丢弃。
+   */
+  function cleanSkuOptionValue(dimName, value) {
+    let v = value.trim();
+    if (!v) return '';
+    // 尺码维度：只取空格/换行前的码段（XS/S/M/L/XL/2XL/3XL/4XL/5XL）
+    if (/尺码|size/i.test(dimName)) {
+      const m = v.match(/^([0-9]{0,2}X{0,3}[SML]|均码|F|[0-9]{1,3})\b/i);
+      if (m) return m[1].toUpperCase();
+      // 无法匹配码段时，取第一个空格分隔的词
+      const first = v.split(/\s+/)[0];
+      return first || v;
+    }
+    // 颜色/其它维度：去掉「多人加购」等角标（已在调用方过滤），直接返回原值
+    return v;
   }
 
   /** 从全局 JSON 里递归查找描述类字段。 */
