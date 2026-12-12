@@ -241,33 +241,49 @@ class SupplyBridge_Product_Service {
 		}
 
 		// 5) 创建变体。
+		$variation_errors = array();
 		foreach ($parsed as $p) {
 			if (empty($p['attributes'])) {
 				continue;
 			}
-			$variation = new WC_Product_Variation();
-			$variation->set_parent_id($product->get_id());
+			try {
+				$variation = new WC_Product_Variation();
+				$variation->set_parent_id($product->get_id());
 
-			// 设置属性（本地属性：name => value 原样中文，与商品属性精确匹配）。
-			$var_attrs = array();
-			foreach ($p['attributes'] as $attr) {
-				$name = $attr['name'];
-				if ($name === '' || !isset($dimensions[$name])) {
-					continue;
+				// 设置属性。关键：变体 attribute 的 key 必须是「attribute_」+ sanitize_title(维度名)
+				// （WooCommerce 存储变体 meta 时就是 attribute_%e9%85%8d%e7%bd%ae 这种格式）。
+				// 若直接用裸中文名「配置」做 key，变体 save() 时 attribute 无法关联父商品属性，
+				// 会静默失败返回 0，导致 variation_cnt=0、前端「没有符合选择条件」。
+				$var_attrs = array();
+				foreach ($p['attributes'] as $attr) {
+					$name = $attr['name'];
+					if ($name === '' || !isset($dimensions[$name])) {
+						continue;
+					}
+					$var_attrs['attribute_' . sanitize_title($name)] = $attr['value'];
 				}
-				$var_attrs[$name] = $attr['value'];
-			}
-			$variation->set_attributes($var_attrs);
+				$variation->set_attributes($var_attrs);
 
-			if ($p['regularPrice'] !== '' && is_numeric($p['regularPrice'])) {
-				$variation->set_regular_price($p['regularPrice']);
+				if ($p['regularPrice'] !== '' && is_numeric($p['regularPrice'])) {
+					$variation->set_regular_price($p['regularPrice']);
+				}
+				$variation->set_manage_stock(true);
+				$variation->set_stock_quantity($p['stock']);
+				if (!empty($p['sku'])) {
+					$variation->set_sku($p['sku']);
+				}
+				$vid = $variation->save();
+				if (!$vid || $vid <= 0) {
+					$variation_errors[] = array('attrs' => $var_attrs, 'save_result' => $vid, 'error' => 'save 返回 0/false');
+				}
+			} catch (\Throwable $e) {
+				$variation_errors[] = array(
+					'attrs'    => $var_attrs ?? array(),
+					'error'    => $e->getMessage(),
+					'file'     => $e->getFile(),
+					'line'     => $e->getLine(),
+				);
 			}
-			$variation->set_manage_stock(true);
-			$variation->set_stock_quantity($p['stock']);
-			if (!empty($p['sku'])) {
-				$variation->set_sku($p['sku']);
-			}
-			$variation->save();
 		}
 
 		// 6) 设置可变商品的可变价格范围。
@@ -318,6 +334,7 @@ class SupplyBridge_Product_Service {
 			'dimensions'      => array_keys($dimensions),
 			'price_range'     => $prices ? array(min($prices), max($prices)) : array(),
 			'sample'          => $sample,
+			'variation_errors'=> array_slice($variation_errors, 0, 5),
 			'product_attributes' => $product_attrs,
 		));
 	}

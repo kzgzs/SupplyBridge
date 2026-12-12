@@ -5,7 +5,7 @@ Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
 WC requires at least: 7.0
-Stable tag: 1.0.11
+Stable tag: 1.0.12
 License: GPLv2 or later
 
 将 WooCommerce 商城连接到 SupplyBridge 供应链自动推单平台。
@@ -20,6 +20,8 @@ License: GPLv2 or later
 4. 在 WooCommerce > SupplyBridge 中配置连接
 
 == Changelog ==
+= 1.0.12 =
+* 修复变体一个都建不出来（variation_cnt=0）导致「没有符合选择条件」：变体 attribute 的 key 改用「attribute_」+ sanitize_title(维度名) 格式，与 WooCommerce 存储变体 meta 的 key 对齐；此前用裸中文名做 key，变体 save() 静默失败返回 0
 = 1.0.11 =
 * 修复商品发布可能触发 wp_die() 白屏：handle_products 增加 try/catch 兜底，异常改为返回结构化错误并写日志；幂等更新类型转换改为「删旧建新」，避免 set_id() 丢失旧 props 导致 save() 致命错误
 = 1.0.10 =
