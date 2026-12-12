@@ -57,7 +57,7 @@ export class PublishService {
       description: string | null;
       imageUrls: unknown;
       detailImages?: unknown;
-      skus: Array<{ name: string; imageUrl: string | null; sourcePrice: { toString(): string }; retailPrice: { toString(): string }; stock: number }>;
+      skus: Array<{ name: string; imageUrl: string | null; sourcePrice: { toString(): string }; retailPrice: { toString(): string }; stock: number; attributes?: unknown }>;
     },
   ) {
     if (!store.webhookSecret || !store.apiKey) {
@@ -75,12 +75,13 @@ export class PublishService {
         regularPrice: s.retailPrice.toString(),
         sourcePrice: s.sourcePrice.toString(),
         stock: s.stock,
+        attributes: Array.isArray(s.attributes) ? s.attributes : [],
       })),
     });
     const signature = 'sha256=' + createHmac('sha256', store.webhookSecret).update(body).digest('hex');
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 20_000);
+    const timer = setTimeout(() => controller.abort(), 120_000);
     try {
       const res = await fetch(`${siteUrl}/wp-json/supplybridge/v1/products`, {
         method: 'POST',

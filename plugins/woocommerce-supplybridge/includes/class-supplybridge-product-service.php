@@ -33,10 +33,23 @@ class SupplyBridge_Product_Service {
 			return array('ok' => false, 'product_id' => 0, 'error' => '商品标题为空');
 		}
 
+		$skus = isset($body['skus']) && is_array($body['skus']) ? $body['skus'] : array();
+
+		// 判断是否可变商品：多个 SKU，或 SKU 带 attributes（颜色/尺码等多规格）。
+		$is_variable = count($skus) > 1;
+		if (!$is_variable) {
+			foreach ($skus as $s) {
+				if (!empty($s['attributes']) && is_array($s['attributes'])) {
+					$is_variable = true;
+					break;
+				}
+			}
+		}
+
 		$product_id = $this->find_by_source($source);
 		$product    = $product_id ? wc_get_product($product_id) : null;
 		if (!$product) {
-			$product = new WC_Product_Simple();
+			$product = $is_variable ? new WC_Product_Variable() : new WC_Product_Simple();
 			$product->set_name($title);
 			$product->set_status('publish');
 		} else {
@@ -49,13 +62,34 @@ class SupplyBridge_Product_Service {
 
 		// 详情图：侧载后以 <img> 追加到商品描述（详情图文）。
 		$detail_images = isset($body['detailImages']) && is_array($body['detailImages']) ? $body['detailImages'] : array();
-		$detail_html   = '';
-		foreach ($detail_images as $url) {
-			$detail_image_id = $this->sideload_image((string) $url, $title);
-			if (!$detail_image_id) {
+
+		// 图片：依次侧载 images，第一张作主图，其余作商品相册。
+		$images = isset($body['images']) && is_array($body['images']) ? $body['images'] : array();
+
+		// 并发下载所有图片（主图 + 详情图）到本地，再统一落媒体库，避免串行抓取导致请求超时。
+		$all_image_urls = array_merge($images, $detail_images);
+		$local_files     = $this->download_images_concurrently($all_image_urls);
+		$sideloaded      = array(); // url -> attachment_id
+		foreach ($all_image_urls as $idx => $url) {
+			if (!isset($local_files[$url])) {
 				continue;
 			}
-			$detail_src = wp_get_attachment_url($detail_image_id);
+			$attachment_id = $this->sideload_local_file($local_files[$url], (string) $url, $title);
+			if ($attachment_id) {
+				$sideloaded[(string) $url] = $attachment_id;
+			}
+			// 清理临时文件
+			@unlink($local_files[$url]);
+		}
+
+		// 详情图 HTML
+		$detail_html = '';
+		foreach ($detail_images as $url) {
+			$attachment_id = isset($sideloaded[(string) $url]) ? $sideloaded[(string) $url] : 0;
+			if (!$attachment_id) {
+				continue;
+			}
+			$detail_src = wp_get_attachment_url($attachment_id);
 			if ($detail_src) {
 				$detail_html .= '<p><img class="aligncenter" src="' . esc_url($detail_src) . '" alt="' . esc_attr($title) . '" /></p>';
 			}
@@ -66,18 +100,17 @@ class SupplyBridge_Product_Service {
 			$product->set_description(wp_kses_post($existing_desc . "\n" . $detail_html));
 		}
 
-		// 图片：依次侧载 images，第一张作主图，其余作商品相册。
-		$images = isset($body['images']) && is_array($body['images']) ? $body['images'] : array();
+		// 主图 + 相册
 		$gallery_ids = array();
 		foreach ($images as $index => $url) {
-			$image_id = $this->sideload_image((string) $url, $title);
-			if (!$image_id) {
+			$attachment_id = isset($sideloaded[(string) $url]) ? $sideloaded[(string) $url] : 0;
+			if (!$attachment_id) {
 				continue;
 			}
 			if ($index === 0) {
-				$product->set_image_id($image_id);
+				$product->set_image_id($attachment_id);
 			} else {
-				$gallery_ids[] = $image_id;
+				$gallery_ids[] = $attachment_id;
 			}
 		}
 		if (!empty($gallery_ids)) {
@@ -87,18 +120,20 @@ class SupplyBridge_Product_Service {
 		$product->save();
 		$created_id = $product->get_id();
 
-		// SKU 变体：简单商品仅写价格/库存；多 SKU 转为可变商品（简化为首个 SKU 价格）。
-		$skus = isset($body['skus']) && is_array($body['skus']) ? $body['skus'] : array();
-		$first = $skus[0] ?? array();
-		if (!empty($first['regularPrice'])) {
-			$price = (string) $first['regularPrice'];
-			if (is_numeric($price)) {
-				$product->set_regular_price($price);
-				$product->save();
+		// SKU 处理：可变商品建立属性+变体；简单商品仅写价格/库存。
+		if ($is_variable && $product instanceof WC_Product_Variable) {
+			$this->apply_variations($product, $skus, $title);
+		} else {
+			$first = $skus[0] ?? array();
+			if (!empty($first['regularPrice'])) {
+				$price = (string) $first['regularPrice'];
+				if (is_numeric($price)) {
+					$product->set_regular_price($price);
+				}
 			}
-		}
-		if (!empty($first['sku'])) {
-			$product->set_sku(sanitize_text_field((string) $first['sku']));
+			if (!empty($first['sku'])) {
+				$product->set_sku(sanitize_text_field((string) $first['sku']));
+			}
 			$product->save();
 		}
 
@@ -109,6 +144,205 @@ class SupplyBridge_Product_Service {
 
 		$this->logger->info('商品已发布', array('product_id' => $created_id, 'title' => $title));
 		return array('ok' => true, 'product_id' => $created_id, 'error' => '');
+	}
+
+	/**
+	 * 为可变商品建立属性 + 变体。
+	 *
+	 * 从 SKU 的 attributes（键值对，如 [['name'=>'颜色','value'=>'红'],['name'=>'尺码','value'=>'M']]）
+	 * 或 name（形如「颜色:红 / 尺码:M」）解析出属性维度，创建全局属性与变体。
+	 *
+	 * @param WC_Product_Variable $product 可变商品。
+	 * @param array<int,array>     $skus SKU 列表。
+	 * @param string               $title 商品标题。
+	 * @return void
+	 */
+	private function apply_variations(WC_Product_Variable $product, array $skus, string $title): void {
+		// 1) 解析每个 SKU 的属性键值对。
+		$parsed = array();
+		foreach ($skus as $sku) {
+			$attrs = $this->parse_sku_attributes($sku);
+			$parsed[] = array(
+				'attributes' => $attrs,
+				'regularPrice' => isset($sku['regularPrice']) ? (string) $sku['regularPrice'] : '',
+				'sourcePrice'  => isset($sku['sourcePrice']) ? (string) $sku['sourcePrice'] : '',
+				'stock'        => isset($sku['stock']) ? (int) $sku['stock'] : 0,
+				'sku'          => isset($sku['sku']) ? (string) $sku['sku'] : '',
+				'imageUrl'     => isset($sku['imageUrl']) ? (string) $sku['imageUrl'] : '',
+			);
+		}
+
+		// 2) 汇总所有属性维度名及其取值集合。
+		$dimensions = array(); // name -> ['values' => [..], 'slug' => ..]
+		foreach ($parsed as $p) {
+			foreach ($p['attributes'] as $attr) {
+				$name  = $attr['name'];
+				$value = $attr['value'];
+				if ($name === '' || $value === '') {
+					continue;
+				}
+				if (!isset($dimensions[$name])) {
+					$dimensions[$name] = array('values' => array());
+				}
+				if (!in_array($value, $dimensions[$name]['values'], true)) {
+					$dimensions[$name]['values'][] = $value;
+				}
+			}
+		}
+
+		// 若没有解析出任何属性维度（SKU 无 attributes 也无 name），退化为只写首个价格。
+		if (empty($dimensions)) {
+			$first = $parsed[0] ?? array();
+			if (!empty($first['regularPrice']) && is_numeric($first['regularPrice'])) {
+				$product->set_regular_price($first['regularPrice']);
+			}
+			$product->save();
+			return;
+		}
+
+		// 3) 创建全局属性（用于「从以下选项中选择」）。
+		$wc_attributes = array();
+		$dim_slugs     = array(); // name -> attribute slug
+		foreach ($dimensions as $name => $dim) {
+			$attribute = new WC_Product_Attribute();
+			$attribute->set_name($name);
+			$attribute->set_options($dim['values']);
+			$attribute->set_visible(true);
+			$attribute->set_variation(true);
+			$wc_attributes[] = $attribute;
+
+			// 生成 slug（WP 属性 taxonomy 名）。
+			$slug = 'pa_' . sanitize_title($name);
+			$dim_slugs[$name] = $slug;
+
+			// 注册属性 taxonomy 术语（如 pa_color / pa_size）。
+			$this->ensure_attribute_terms($name, $slug, $dim['values']);
+		}
+		$product->set_attributes($wc_attributes);
+		$product->save();
+
+		// 4) 删除旧变体，重建（幂等更新）。
+		foreach ($product->get_children() as $child_id) {
+			wp_delete_post($child_id, true);
+		}
+
+		// 5) 创建变体。
+		foreach ($parsed as $p) {
+			if (empty($p['attributes'])) {
+				continue;
+			}
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id($product->get_id());
+
+			// 设置属性（slug => value）。
+			$var_attrs = array();
+			foreach ($p['attributes'] as $attr) {
+				$name = $attr['name'];
+				if (!isset($dim_slugs[$name])) {
+					continue;
+				}
+				$var_attrs[$dim_slugs[$name]] = $attr['value'];
+			}
+			$variation->set_attributes($var_attrs);
+
+			if ($p['regularPrice'] !== '' && is_numeric($p['regularPrice'])) {
+				$variation->set_regular_price($p['regularPrice']);
+			}
+			$variation->set_manage_stock(true);
+			$variation->set_stock_quantity($p['stock']);
+			if (!empty($p['sku'])) {
+				$variation->set_sku($p['sku']);
+			}
+			$variation->save();
+		}
+
+		// 6) 设置可变商品的可变价格范围。
+		$prices = array();
+		foreach ($parsed as $p) {
+			if ($p['regularPrice'] !== '' && is_numeric($p['regularPrice'])) {
+				$prices[] = (float) $p['regularPrice'];
+			}
+		}
+		if (!empty($prices)) {
+			$product->set_price((string) min($prices));
+		}
+		$product->save();
+	}
+
+	/**
+	 * 从 SKU 解析属性键值对。
+	 *
+	 * 优先读 attributes（结构化键值对），否则从 name（「颜色:红 / 尺码:M」）解析。
+	 *
+	 * @param array<string,mixed> $sku SKU 数据。
+	 * @return array<int,array{name:string,value:string}>
+	 */
+	private function parse_sku_attributes(array $sku): array {
+		$result = array();
+
+		// 1) 结构化 attributes：[['name'=>'颜色','value'=>'红'], ...]
+		if (!empty($sku['attributes']) && is_array($sku['attributes'])) {
+			foreach ($sku['attributes'] as $a) {
+				$name  = isset($a['name']) ? trim((string) $a['name']) : '';
+				$value = isset($a['value']) ? trim((string) $a['value']) : '';
+				if ($name !== '' && $value !== '') {
+					$result[] = array('name' => $name, 'value' => $value);
+				}
+			}
+			if (!empty($result)) {
+				return $result;
+			}
+		}
+
+		// 2) 从 name 解析「颜色:红 / 尺码:M」。
+		$name = isset($sku['name']) ? trim((string) $sku['name']) : '';
+		if ($name === '') {
+			return $result;
+		}
+		$parts = preg_split('/\s*[\/,，;；]\s*/', $name);
+		foreach ($parts as $part) {
+			if (false === strpos($part, ':')) {
+				continue;
+			}
+			list($k, $v) = array_map('trim', explode(':', $part, 2));
+			if ($k !== '' && $v !== '') {
+				$result[] = array('name' => $k, 'value' => $v);
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * 确保 WooCommerce 属性 taxonomy 及其术语存在。
+	 *
+	 * @param string               $name 属性显示名。
+	 * @param string               $slug 属性 slug（pa_xxx）。
+	 * @param array<int,string>    $values 取值列表。
+	 * @return void
+	 */
+	private function ensure_attribute_terms(string $name, string $slug, array $values): void {
+		if (!function_exists('wc_create_attribute')) {
+			return;
+		}
+		$attribute_id = wc_attribute_taxonomy_id_by_name($name);
+		if (!$attribute_id) {
+			$attribute_id = wc_create_attribute(array(
+				'name'         => $name,
+				'slug'         => sanitize_title($name),
+				'type'         => 'select',
+				'order_by'     => 'menu_order',
+				'has_archives' => false,
+			));
+		}
+		if (is_wp_error($attribute_id) || !$attribute_id) {
+			return;
+		}
+		$taxonomy = wc_attribute_taxonomy_name($name);
+		foreach ($values as $value) {
+			if (!term_exists($value, $taxonomy)) {
+				wp_insert_term($value, $taxonomy);
+			}
+		}
 	}
 
 	/**
@@ -133,105 +367,204 @@ class SupplyBridge_Product_Service {
 	}
 
 	/**
-	 * 侧载图片到媒体库并返回附件 ID。
-	 * 淘宝/天猫 CDN 有防盗链（校验 Referer/UA），用 wp_remote_get 带上 Referer 抓取，
-	 * 成功后落媒体库；失败返回 0。
+	 * 并发下载多张图片到本地临时文件（curl_multi），返回 url -> 临时文件路径。
 	 *
-	 * @param string $url 图片 URL。
-	 * @param string $title 商品标题（作为图片标题）。
-	 * @return int
+	 * 淘宝/天猫 CDN 有防盗链，统一带 Referer/UA。并发抓取可大幅缩短多图下载总耗时，
+	 * 避免发布请求因串行侧载而超时。
+	 *
+	 * @param array<int,string> $urls 图片 URL 列表。
+	 * @return array<string,string> url -> 本地临时文件路径。
 	 */
-	private function sideload_image(string $url, string $title): int {
-		if (!filter_var($url, FILTER_VALIDATE_URL)) {
-			return 0;
+	private function download_images_concurrently(array $urls): array {
+		if (empty($urls)) {
+			return array();
+		}
+		$urls = array_values(array_unique(array_filter($urls, static function ($u) {
+			return is_string($u) && filter_var($u, FILTER_VALIDATE_URL);
+		})));
+
+		$result = array();
+
+		// 有 curl_multi 时并发抓取。
+		if (function_exists('curl_multi_init')) {
+			$result = $this->download_via_curl_multi($urls);
 		}
 
+		// 对仍未成功的 URL，用 wp_remote_get 兜底（串行）。
+		foreach ($urls as $url) {
+			if (isset($result[$url])) {
+				continue;
+			}
+			$tmp = $this->download_single((string) $url);
+			if ($tmp) {
+				$result[$url] = $tmp;
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * curl_multi 并发下载。
+	 *
+	 * @param array<int,string> $urls URL 列表。
+	 * @return array<string,string>
+	 */
+	private function download_via_curl_multi(array $urls): array {
+		$result = array();
+		$mh     = curl_multi_init();
+		$handles = array(); // url -> curl handle
+		$tmpfiles = array(); // url -> tmp path
+
+		foreach ($urls as $url) {
+			$tmp = wp_tempnam($url);
+			if (!$tmp) {
+				continue;
+			}
+			$fp = @fopen($tmp, 'wb');
+			if (!$fp) {
+				@unlink($tmp);
+				continue;
+			}
+			$ch = curl_init($url);
+			curl_setopt_array($ch, array(
+				CURLOPT_FILE           => $fp,
+				CURLOPT_FOLLOWLOCATION => true,
+				CURLOPT_TIMEOUT        => 30,
+				CURLOPT_CONNECTTIMEOUT => 10,
+				CURLOPT_SSL_VERIFYPEER => false,
+				CURLOPT_SSL_VERIFYHOST => false,
+				CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+				CURLOPT_REFERER        => 'https://item.taobao.com/',
+			));
+			curl_multi_add_handle($mh, $ch);
+			$handles[$url] = array('ch' => $ch, 'fp' => $fp);
+			$tmpfiles[$url] = $tmp;
+		}
+
+		// 执行并发下载。
+		$running = 0;
+		do {
+			curl_multi_exec($mh, $running);
+			curl_multi_select($mh, 0.2);
+		} while ($running > 0);
+
+		foreach ($handles as $url => $h) {
+			$code = (int) curl_getinfo($h['ch'], CURLINFO_HTTP_CODE);
+			$err  = curl_error($h['ch']);
+			fclose($h['fp']);
+			curl_multi_remove_handle($mh, $h['ch']);
+			curl_close($h['ch']);
+			if ($code === 200 && $err === '' && filesize($tmpfiles[$url]) > 0) {
+				$result[$url] = $tmpfiles[$url];
+			} else {
+				@unlink($tmpfiles[$url]);
+			}
+		}
+		curl_multi_close($mh);
+
+		return $result;
+	}
+
+	/**
+	 * 用 wp_remote_get 下载单张图片到临时文件（带 Referer 防盗链）。
+	 *
+	 * @param string $url 图片 URL。
+	 * @return string 临时文件路径，失败返回空串。
+	 */
+	private function download_single(string $url): string {
+		$args = array(
+			'timeout'    => 30,
+			'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+			'headers'    => array(
+				'Referer' => 'https://item.taobao.com/',
+			),
+			'sslverify'  => false,
+		);
+		$resp = wp_remote_get($url, $args);
+		if (is_wp_error($resp)) {
+			return '';
+		}
+		$code = (int) wp_remote_retrieve_response_code($resp);
+		if ($code !== 200) {
+			return '';
+		}
+		$body = wp_remote_retrieve_body($resp);
+		if ($body === '') {
+			return '';
+		}
+		$tmp = wp_tempnam($url);
+		if (!$tmp) {
+			return '';
+		}
+		if (false === @file_put_contents($tmp, $body)) {
+			@unlink($tmp);
+			return '';
+		}
+		return $tmp;
+	}
+
+	/**
+	 * 把已下载的本地图片文件侧载进媒体库，返回附件 ID。
+	 *
+	 * @param string $local_file 本地临时文件路径。
+	 * @param string $url 原始 URL（用于推断扩展名）。
+	 * @param string $title 标题。
+	 * @return int 附件 ID，失败返回 0。
+	 */
+	private function sideload_local_file(string $local_file, string $url, string $title): int {
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
-		$host = (string) wp_parse_url($url, PHP_URL_HOST);
-
-		// 先尝试 WP 原生侧载；失败则带 Referer 手动抓取重试。
-		$id = media_sideload_image($url, 0, $title, 'id');
-		if (!is_wp_error($id) && is_int($id) && $id > 0) {
-			return (int) $id;
-		}
-
-		$args = array(
-			'timeout'     => 30,
-			'user-agent'  => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
-			'headers'     => array(
-				'Referer' => 'https://item.taobao.com/',
-			),
-			'sslverify'   => false,
-		);
-		$resp = wp_remote_get($url, $args);
-		if (is_wp_error($resp)) {
-			$this->logger->warning('图片抓取失败', array('url' => $url, 'error' => $resp->get_error_message()));
-			return 0;
-		}
-		$code = (int) wp_remote_retrieve_response_code($resp);
-		if ($code !== 200) {
-			$this->logger->warning('图片抓取非 200', array('url' => $url, 'status' => $code));
-			return 0;
-		}
-		$body = wp_remote_retrieve_body($resp);
-		if ($body === '') {
-			return 0;
-		}
-
-		// 写入临时文件后走媒体库处理。
-		$ext = $this->guess_ext($url, $resp);
-		$tmp = wp_tempnam($url);
-		if (!$tmp) {
-			return 0;
-		}
-		$tmp_file = $tmp . '.' . $ext;
-		// wp_tempnam 已创建文件，先删再用正确扩展名写入。
-		@unlink($tmp);
-		if (false === @file_put_contents($tmp_file, $body)) {
-			@unlink($tmp_file);
-			return 0;
-		}
+		$ext = $this->guess_ext_from_path($url, $local_file);
+		$new_file = $local_file . '.' . $ext;
+		@rename($local_file, $new_file);
 
 		$file_array = array(
-			'name'     => basename($tmp_file),
-			'tmp_name' => $tmp_file,
+			'name'     => basename($new_file),
+			'tmp_name' => $new_file,
 		);
 		$attach_id = media_handle_sideload($file_array, 0, $title);
 		if (is_wp_error($attach_id)) {
-			@unlink($tmp_file);
+			@unlink($new_file);
 			return 0;
 		}
 		return (int) $attach_id;
 	}
 
 	/**
-	 * 根据响应 Content-Type 或 URL 推断图片扩展名。
+	 * 根据 URL 路径或本地文件 mime 推断图片扩展名。
 	 *
-	 * @param string $url 图片 URL。
-	 * @param array|WP_Error $resp wp_remote_get 响应。
+	 * @param string $url 原始 URL。
+	 * @param string $local_file 本地文件路径。
 	 * @return string
 	 */
-	private function guess_ext(string $url, $resp): string {
-		$content_type = is_wp_error($resp) ? '' : (string) wp_remote_retrieve_header($resp, 'content-type');
-		$map = array(
-			'image/jpeg' => 'jpg',
-			'image/png'  => 'png',
-			'image/webp' => 'webp',
-			'image/gif'  => 'gif',
-		);
-		foreach ($map as $mime => $ext) {
-			if (false !== stripos($content_type, $mime)) {
-				return $ext;
-			}
-		}
-		// 从 URL 后缀推断。
+	private function guess_ext_from_path(string $url, string $local_file): string {
+		// 从 URL 后缀推断（优先）。
 		$path = (string) wp_parse_url($url, PHP_URL_PATH);
-		$ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+		$ext  = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 		if (in_array($ext, array('jpg', 'jpeg', 'png', 'webp', 'gif'), true)) {
 			return $ext === 'jpeg' ? 'jpg' : $ext;
+		}
+		// 从本地文件 mime 推断。
+		if (function_exists('finfo_open')) {
+			$finfo = finfo_open(FILEINFO_MIME_TYPE);
+			$mime  = $finfo ? finfo_file($finfo, $local_file) : '';
+			if ($finfo) {
+				finfo_close($finfo);
+			}
+			$map = array(
+				'image/jpeg' => 'jpg',
+				'image/png'  => 'png',
+				'image/webp' => 'webp',
+				'image/gif'  => 'gif',
+			);
+			foreach ($map as $m => $e) {
+				if (false !== stripos((string) $mime, $m)) {
+					return $e;
+				}
+			}
 		}
 		return 'jpg';
 	}

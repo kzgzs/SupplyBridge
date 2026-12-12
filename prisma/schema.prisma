@@ -1606,6 +1606,7 @@ model CollectedSku {
   sourcePrice Decimal @map("source_price") @db.Decimal(14, 4)
   retailPrice Decimal @map("retail_price") @db.Decimal(14, 4)
   stock       Int     @default(0)
+  attributes  Json    @default("[]") @map("attributes")
 
   product CollectedProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
 

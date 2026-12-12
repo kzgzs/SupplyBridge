@@ -32,6 +32,7 @@ export const collectionApi = {
   updateRetailPrice: (skuId: string, retailPrice: number) =>
     http.patch(`/collection/skus/${skuId}/retail-price`, { retailPrice }).then((r) => r.data as CollectedProduct),
   publish: (id: string, storeId: string) =>
-    http.post(`/collection/${id}/publish`, { storeId }).then((r) => r.data as { published: boolean }),
+    // 发布需等待 WP 端侧载多张图片，超时单独放宽到 180s（默认 10s 会误报超时）
+    http.post(`/collection/${id}/publish`, { storeId }, { timeout: 180000 }).then((r) => r.data as { published: boolean }),
   remove: (id: string) => http.delete(`/collection/${id}`).then((r) => r.data),
 };

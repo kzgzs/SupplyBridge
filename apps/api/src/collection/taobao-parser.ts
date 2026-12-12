@@ -7,6 +7,7 @@ export interface ParsedSku {
   imageUrl?: string;
   sourcePrice: string;
   stock: number;
+  attributes?: Array<{ name: string; value: string }>;
 }
 
 /** 解析出的商品（结构化）。 */
