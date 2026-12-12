@@ -376,7 +376,7 @@
       // 属性标题：f-els-2（「颜色分类」「尺码」），排除「数量」
       const titleEl = group.querySelector('[class*="f-els-2"]');
       if (!titleEl) continue;
-      const dimName = (titleEl.textContent || '').replace(/\s+/g, '').trim();
+      let dimName = (titleEl.textContent || '').replace(/\s+/g, '').trim();
       if (!dimName) continue;
       if (dimName === '数量') continue; // 「数量」不是变体维度
       if (seenDimNames.has(dimName)) continue;
@@ -389,13 +389,35 @@
         if (/cornerText/i.test(cls)) continue; // 「多人加购」角标
         const t = (opt.textContent || '').replace(/\s+/g, ' ').trim();
         if (!t) continue;
+        // 剔除「郑重承诺丨全新整机丨加购送八年联保」等营销话术伪选项
+        if (isPromoOption(t)) continue;
         const cleaned = cleanSkuOptionValue(dimName, t);
         if (!cleaned || values.includes(cleaned)) continue;
         values.push(cleaned);
       }
+
+      // 维度名纠偏：天猫卖家常把「配置一/配置二…」等选项挂到「颜色分类」标签下，
+      // 此时该维度实际是「配置」而非「颜色分类」。检测选项值前缀，纠正维度名。
+      let finalDimName = dimName;
+      if (values.length >= 2 && /颜色分类|颜色|color/i.test(dimName)) {
+        const configLike = values.filter((v) => /^配置[一二三四五六七八九十\d]/.test(v)).length;
+        // 若多数选项都以「配置N」开头，且没有真实颜色词，纠正为「配置」
+        if (configLike >= Math.max(2, Math.floor(values.length / 2)) && !values.some((v) => /色|红|蓝|绿|黑|白|粉|黄|紫|灰|金|银|棕|藏青|卡其/i.test(v) && !/配置/.test(v))) {
+          finalDimName = '配置';
+        }
+      }
+      if (seenDimNames.has(finalDimName)) {
+        // 同维度名已存在（如纠偏后的「配置」与已有维度重复），合并选项
+        const existing = dims.find((d) => d.name === finalDimName);
+        if (existing) {
+          for (const v of values) if (!existing.values.includes(v)) existing.values.push(v);
+        }
+        continue;
+      }
+
       if (values.length >= 2) {
-        seenDimNames.add(dimName);
-        dims.push({ name: dimName, values });
+        seenDimNames.add(finalDimName);
+        dims.push({ name: finalDimName, values });
       }
     }
 
@@ -476,6 +498,23 @@
     }
     // 颜色/其它维度：去掉「多人加购」等角标（已在调用方过滤），直接返回原值
     return v;
+  }
+
+  /**
+   * 判断一个 SKU 选项值是否为「营销话术」而非真实规格。
+   * 天猫卖家常把「郑重承诺丨全新整机丨加购送八年联保」这类宣传语伪装成选项，
+   * 混进「颜色分类」等维度里。这类选项不是真实 SKU 维度，必须剔除。
+   *
+   * @param {string} value 选项文本。
+   * @return {boolean} 是否应剔除（true=是宣传语，剔除）。
+   */
+  function isPromoOption(value) {
+    if (!value) return false;
+    // 命中的营销关键词（宣传语/承诺/加购/联保/全新等）。
+    // 注意：不要用「送XX」类模糊匹配——「华硕品牌单主机【送人体工学椅+键鼠全套+30天试用】」
+    // 这类是套餐类型的真实选项，描述套餐内含赠品，不应被过滤。
+    // 宣传语「郑重承诺丨全新整机丨加购送八年联保」已被「郑重承诺/承诺/加购/联保/全新整机」覆盖。
+    return /郑重承诺|承诺|加购|联保|全新整机|专票|保修|延保|赠品|促销|下单享|直降|限量|现货速发/.test(value);
   }
 
   /** 从全局 JSON 里递归查找描述类字段。 */
