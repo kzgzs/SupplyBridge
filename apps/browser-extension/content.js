@@ -88,11 +88,12 @@
     }
   }
 
-  /** 提取主图列表：优先全局 JSON，其次 DOM 缩略图/主图。 */
+  /** 提取主图列表：优先全局 JSON，其次 DOM 全量扫描（最可靠兜底）。 */
   function extractImages() {
     const urls = [];
+    const seen = new Set();
 
-    // 1) 从页面全局数据提取（最可靠）
+    // 1) 从页面全局数据提取
     const initSources = [
       window.__INIT_DATA__,
       window.__INITIAL_DATA__,
@@ -101,7 +102,6 @@
       window.goldlog,
       window.__TPL_DATA__,
     ];
-    const seen = new Set();
     const fromJson = [];
     for (const src of initSources) {
       if (!src) continue;
@@ -115,35 +115,72 @@
       if (urls.length >= 10) break;
     }
 
-    // 2) DOM 兜底：天猫/淘宝主图轮播
-    if (urls.length === 0) {
-      const imgSelectors = [
-        '#J_UlThumb img',          // 淘宝缩略图
-        '.tb-thumb img',
-        '.tm-m-photos img',
-        '.tb-booth img',           // 主图
-        '#J_ImgBooth',
-        '.picZoomer img',
-        '.tb-gallery img',
-        '.PicGallery--content img',
-        '.slick-slide img',
-      ];
-      for (const sel of imgSelectors) {
-        const els = document.querySelectorAll(sel);
-        for (const el of els) {
-          const src =
-            el.getAttribute('data-src') ||
-            el.getAttribute('src') ||
-            el.getAttribute('data-ks-lazyload') ||
-            el.getAttribute('data-lazyload');
-          if (!src) continue;
-          const clean = normalizeImageUrl(src);
-          if (clean && !seen.has(clean)) {
-            seen.add(clean);
-            urls.push(clean);
-          }
-          if (urls.length >= 10) break;
+    // 2) DOM 全量扫描：抓所有已渲染的商品图（主图轮播 + 主图大图）
+    //    淘宝/天猫详情页是 SPA，图片异步渲染，DOM 里必然有 img 元素。
+    const imgSelectors = [
+      '#J_UlThumb img',            // 淘宝缩略图
+      '#J_ImgBooth',               // 淘宝主图大图
+      '.tb-thumb img',
+      '.tb-booth img',
+      '.tm-m-photos img',
+      '.tm-m-photos img img',
+      '.picZoomer img',
+      '.tb-gallery img',
+      '.PicGallery--content img',
+      '.slick-slide img',
+      '.icon-goods img',
+      '.tb-thumb-wrap img',
+      '[class*="gallery"] img',
+      '[class*="Gallery"] img',
+      '[class*="thumbnail"] img',
+      '[class*="Thumbnail"] img',
+      '[class*="mainPic"] img',
+      '[class*="MainPic"] img',
+    ];
+    for (const sel of imgSelectors) {
+      let els;
+      try {
+        els = document.querySelectorAll(sel);
+      } catch (e) {
+        continue;
+      }
+      for (const el of els) {
+        const src =
+          el.getAttribute('data-src') ||
+          el.getAttribute('data-ks-lazyload') ||
+          el.getAttribute('data-lazyload') ||
+          el.getAttribute('data-original') ||
+          el.getAttribute('src') ||
+          el.currentSrc ||
+          '';
+        if (!src) continue;
+        const clean = normalizeImageUrl(src);
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          urls.push(clean);
         }
+        if (urls.length >= 10) break;
+      }
+      if (urls.length >= 10) break;
+    }
+
+    // 3) 兜底：扫页面上所有 alicdn 商品图（排除详情描述图，取靠前的）
+    if (urls.length === 0) {
+      const allImgs = document.querySelectorAll('img');
+      for (const el of allImgs) {
+        const src =
+          el.getAttribute('data-src') ||
+          el.getAttribute('data-ks-lazyload') ||
+          el.getAttribute('data-lazyload') ||
+          el.getAttribute('src') ||
+          '';
+        const clean = normalizeImageUrl(src);
+        if (!clean) continue;
+        // 只收阿里 CDN 商品图
+        if (!/(alicdn\.com|taobaocdn\.com|tbcdn\.cn)/i.test(clean)) continue;
+        if (seen.has(clean)) continue;
+        seen.add(clean);
+        urls.push(clean);
         if (urls.length >= 10) break;
       }
     }
@@ -156,17 +193,20 @@
     let s = String(src || '').trim();
     if (!s) return null;
     s = s.replace(/^\/\//, 'https://');
+    // data: URI 或 base64 直接放弃
+    if (s.startsWith('data:')) return null;
     if (!/^https?:\/\//.test(s)) {
       if (s.startsWith('/')) s = window.location.origin + s;
       else return null;
     }
-    // 过滤明显的占位/图标
-    if (/avatar|logo|iconfont|blank\.gif|\.ico$/i.test(s)) return null;
-    if (/icon/i.test(s) && !/\.(jpg|jpeg|png|webp)/i.test(s)) return null;
+    // 只过滤明确的占位图
+    if (/blank\.gif|\.ico$/i.test(s)) return null;
     // 淘宝缩略图后缀：img.alicdn.com/xxx.jpg_60x60q90.jpg → xxx.jpg
     s = s.replace(/\.(jpg|jpeg|png|webp)_?\d+x\d+(?:q\d+)?(?:xz)?\.(jpg|jpeg|png|webp)$/i, '.$1');
     // 也兼容 _60x60q90. 这种下划线开头的旧格式
     s = s.replace(/_(\d+x\d+)(?:q\d+)?(?:xz)?\.(jpg|jpeg|png|webp)$/i, '.$2');
+    // 淘宝 CDN 常见裁剪参数
+    s = s.replace(/\.(jpg|jpeg|png|webp)!?(?:\d+x\d+|\d+x\d+\.(?:jpg|png)|q\d+|_.*)?$/i, '.$1');
     return s;
   }
 
@@ -340,8 +380,40 @@
     };
   }
 
+  /** 诊断：dump 页面关键信息，用于排查采集不到图片/描述的问题。 */
+  function buildDiagnostics() {
+    const info = {
+      url: window.location.href,
+      host: window.location.hostname,
+      title: extractTitle(),
+      imageCount: extractImages().length,
+      imageUrls: extractImages().slice(0, 5),
+      descriptionLength: (extractDescription() || '').length,
+      descriptionPreview: (extractDescription() || '').slice(0, 200),
+      globalKeys: Object.keys(window)
+        .filter((k) => /^(__INIT|__NEXT|g_config|g_|item|detail|TShop|__TPL)/i.test(k))
+        .slice(0, 40),
+      // 页面上 alicdn 图片总数（判断图片是否已渲染）
+      allAlicdnImgCount: Array.from(document.querySelectorAll('img'))
+        .filter((el) => /alicdn\.com|taobaocdn\.com|tbcdn\.cn/i.test(el.getAttribute('src') || el.getAttribute('data-src') || ''))
+        .length,
+      // 详情容器是否存在
+      descContainerIds: [
+        'J_DivItemDesc',
+        'description',
+        'J_Detail',
+        'detail',
+        'J_DcTopRightWrap',
+        'J_DivItemDescShowAll',
+      ].filter((id) => document.getElementById(id)),
+      metaDescription: (document.querySelector('meta[name="description"]')?.content || '').slice(0, 200),
+    };
+    return info;
+  }
+
   // 向 popup/background 暴露提取函数
   if (typeof window !== 'undefined') {
     window.__supplybridgeCollect__ = buildPayload;
+    window.__supplybridgeDiagnostics__ = buildDiagnostics;
   }
 })();
