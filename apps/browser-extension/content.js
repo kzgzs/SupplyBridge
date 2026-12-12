@@ -737,7 +737,7 @@
               if (t && t.length <= 30) {
                 const cls = typeof el.className === 'string' ? el.className.replace(/\s+/g, ' ').trim() : '';
                 const tag = el.tagName ? el.tagName.toLowerCase() : '';
-                leaves.push({ tag, cls: cls.slice(0, 60), text: t, disabled: !!el.closest('[class*="disabled"], [class*="unselectable"], [class*="sold-out"], [class*="soldOut"]') });
+                leaves.push({ tag, cls: cls.slice(0, 60), text: t, disabled: !!el.closest('[class*="disabled"], [class*="unselectable"], [class*="sold-out"], [class*="soldOut"], [class*="noStock"], [class*="no-stock"], [class*="outOfStock"], [class*="out-of-stock"], [class*="unavailable"]') });
               }
             } else {
               for (const ch of el.children) walk(ch);
@@ -747,6 +747,51 @@
           if (leaves.length) out.push({ containerCls: (typeof c.className === 'string' ? c.className.replace(/\s+/g, ' ').trim() : '').slice(0, 60), leaves });
         }
         return out;
+      })(),
+      // 库存探测：页面里可能暴露库存数据的线索
+      stockProbe: (() => {
+        const probe = { quantityTip: [], stockTexts: [], scripts: [], windowStock: null };
+        // 1) 「有货/无货」提示节点（quantityTip / 库存类）
+        for (const el of document.querySelectorAll('[class*="quantityTip"], [class*="stock"], [class*="Stock"], [class*="inventory"], [class*="Inventory"]')) {
+          const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (t) probe.quantityTip.push({ cls: (typeof el.className === 'string' ? el.className : '').slice(0, 60), text: t.slice(0, 50) });
+        }
+        // 2) 页面上含「库存」字样的可见文本（最多 20 条）
+        const seen = new Set();
+        for (const el of document.querySelectorAll('div, span, p')) {
+          if (probe.stockTexts.length >= 20) break;
+          const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (t && /库存|现货|有货|无货|件|库存量/i.test(t) && t.length < 40 && !seen.has(t)) {
+            seen.add(t);
+            probe.stockTexts.push(t);
+          }
+        }
+        // 3) window 全局对象里含 stock/quantity 的键（兜底探测）
+        try {
+          const hits = [];
+          for (const k of Object.keys(window)) {
+            if (hits.length >= 10) break;
+            if (!/^(__|g_|item|detail|sku|data|TShop)/i.test(k)) continue;
+            let v;
+            try { v = window[k]; } catch (e) { continue; }
+            if (v && typeof v === 'object') {
+              const s = JSON.stringify(v).slice(0, 200000);
+              if (/stock|quantity|inventory|库存/i.test(s)) hits.push(k);
+            }
+          }
+          probe.windowStock = hits;
+        } catch (e) { probe.windowStock = ['error:' + e.message]; }
+        // 4) 内嵌 <script> 里含库存数据的片段（前 3 个）
+        for (const sc of document.querySelectorAll('script')) {
+          if (probe.scripts.length >= 3) break;
+          const txt = sc.textContent || '';
+          if (!txt) continue;
+          const idx = txt.search(/stock|quantity|inventory|库存/i);
+          if (idx >= 0) {
+            probe.scripts.push({ type: sc.type || 'text', snippet: txt.slice(Math.max(0, idx - 80), idx + 120) });
+          }
+        }
+        return probe;
       })(),
       imageCount: extractImages().length,
       imageUrls: extractImages().slice(0, 5),
