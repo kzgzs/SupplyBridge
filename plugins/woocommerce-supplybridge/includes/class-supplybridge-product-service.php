@@ -54,6 +54,17 @@ class SupplyBridge_Product_Service {
 			$product->set_status('publish');
 		} else {
 			$product->set_name($title);
+			// 幂等更新时，若目标应为可变商品但旧商品是简单类型（或反之），需重建为正确类型。
+			// 否则 apply_variations 的 instanceof 判断失败，变体永远建不出来。
+			if ($is_variable && !($product instanceof WC_Product_Variable)) {
+				$old_id   = $product->get_id();
+				$product  = new WC_Product_Variable();
+				$product->set_id($old_id);
+			} elseif (!$is_variable && !($product instanceof WC_Product_Simple)) {
+				$old_id   = $product->get_id();
+				$product  = new WC_Product_Simple();
+				$product->set_id($old_id);
+			}
 		}
 
 		if (!empty($body['description'])) {
@@ -264,6 +275,33 @@ class SupplyBridge_Product_Service {
 			$product->set_price((string) min($prices));
 		}
 		$product->save();
+
+		// 7) 诊断日志：记录变体创建结果，便于排查「没有符合选择条件」。
+		$children = $product->get_children();
+		$sample   = array();
+		foreach ($children as $i => $cid) {
+			if ($i >= 3) {
+				break;
+			}
+			$v = wc_get_product($cid);
+			if (!$v) {
+				continue;
+			}
+			$sample[] = array(
+				'id'       => $cid,
+				'price'    => $v->get_regular_price(),
+				'status'   => $v->get_status(),
+				'attrs'    => $v->get_attributes(),
+			);
+		}
+		$this->logger->info('变体创建完成', array(
+			'product_id'    => $product->get_id(),
+			'variation_cnt' => count($children),
+			'parsed_cnt'    => count($parsed),
+			'dimensions'    => array_keys($dimensions),
+			'price_range'   => $prices ? array(min($prices), max($prices)) : array(),
+			'sample'        => $sample,
+		));
 	}
 
 	/**
