@@ -47,13 +47,22 @@ class SupplyBridge_Product_Service {
 			$product->set_description(wp_kses_post((string) $body['description']));
 		}
 
-		// 主图：取 images[0] 并侧载到媒体库。
+		// 图片：依次侧载 images，第一张作主图，其余作商品相册。
 		$images = isset($body['images']) && is_array($body['images']) ? $body['images'] : array();
-		if (!empty($images)) {
-			$image_id = $this->sideload_image((string) $images[0], $title);
-			if ($image_id) {
-				$product->set_image_id($image_id);
+		$gallery_ids = array();
+		foreach ($images as $index => $url) {
+			$image_id = $this->sideload_image((string) $url, $title);
+			if (!$image_id) {
+				continue;
 			}
+			if ($index === 0) {
+				$product->set_image_id($image_id);
+			} else {
+				$gallery_ids[] = $image_id;
+			}
+		}
+		if (!empty($gallery_ids)) {
+			$product->set_gallery_image_ids($gallery_ids);
 		}
 
 		$product->save();
@@ -106,6 +115,8 @@ class SupplyBridge_Product_Service {
 
 	/**
 	 * 侧载图片到媒体库并返回附件 ID。
+	 * 淘宝/天猫 CDN 有防盗链（校验 Referer/UA），用 wp_remote_get 带上 Referer 抓取，
+	 * 成功后落媒体库；失败返回 0。
 	 *
 	 * @param string $url 图片 URL。
 	 * @param string $title 商品标题（作为图片标题）。
@@ -115,10 +126,94 @@ class SupplyBridge_Product_Service {
 		if (!filter_var($url, FILTER_VALIDATE_URL)) {
 			return 0;
 		}
+
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$host = (string) wp_parse_url($url, PHP_URL_HOST);
+
+		// 先尝试 WP 原生侧载；失败则带 Referer 手动抓取重试。
 		$id = media_sideload_image($url, 0, $title, 'id');
-		return is_wp_error($id) ? 0 : (int) $id;
+		if (!is_wp_error($id) && is_int($id) && $id > 0) {
+			return (int) $id;
+		}
+
+		$args = array(
+			'timeout'     => 30,
+			'user-agent'  => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+			'headers'     => array(
+				'Referer' => 'https://item.taobao.com/',
+			),
+			'sslverify'   => false,
+		);
+		$resp = wp_remote_get($url, $args);
+		if (is_wp_error($resp)) {
+			$this->logger->warning('图片抓取失败', array('url' => $url, 'error' => $resp->get_error_message()));
+			return 0;
+		}
+		$code = (int) wp_remote_retrieve_response_code($resp);
+		if ($code !== 200) {
+			$this->logger->warning('图片抓取非 200', array('url' => $url, 'status' => $code));
+			return 0;
+		}
+		$body = wp_remote_retrieve_body($resp);
+		if ($body === '') {
+			return 0;
+		}
+
+		// 写入临时文件后走媒体库处理。
+		$ext = $this->guess_ext($url, $resp);
+		$tmp = wp_tempnam($url);
+		if (!$tmp) {
+			return 0;
+		}
+		$tmp_file = $tmp . '.' . $ext;
+		// wp_tempnam 已创建文件，先删再用正确扩展名写入。
+		@unlink($tmp);
+		if (false === @file_put_contents($tmp_file, $body)) {
+			@unlink($tmp_file);
+			return 0;
+		}
+
+		$file_array = array(
+			'name'     => basename($tmp_file),
+			'tmp_name' => $tmp_file,
+		);
+		$attach_id = media_handle_sideload($file_array, 0, $title);
+		if (is_wp_error($attach_id)) {
+			@unlink($tmp_file);
+			return 0;
+		}
+		return (int) $attach_id;
+	}
+
+	/**
+	 * 根据响应 Content-Type 或 URL 推断图片扩展名。
+	 *
+	 * @param string $url 图片 URL。
+	 * @param array|WP_Error $resp wp_remote_get 响应。
+	 * @return string
+	 */
+	private function guess_ext(string $url, $resp): string {
+		$content_type = is_wp_error($resp) ? '' : (string) wp_remote_retrieve_header($resp, 'content-type');
+		$map = array(
+			'image/jpeg' => 'jpg',
+			'image/png'  => 'png',
+			'image/webp' => 'webp',
+			'image/gif'  => 'gif',
+		);
+		foreach ($map as $mime => $ext) {
+			if (false !== stripos($content_type, $mime)) {
+				return $ext;
+			}
+		}
+		// 从 URL 后缀推断。
+		$path = (string) wp_parse_url($url, PHP_URL_PATH);
+		$ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+		if (in_array($ext, array('jpg', 'jpeg', 'png', 'webp', 'gif'), true)) {
+			return $ext === 'jpeg' ? 'jpg' : $ext;
+		}
+		return 'jpg';
 	}
 }

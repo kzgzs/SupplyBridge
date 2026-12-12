@@ -52,6 +52,7 @@ export class PublishService {
     siteUrl: string,
     store: { webhookSecret: string | null; apiKey: string | null },
     collected: {
+      sourceUrl: string;
       title: string;
       description: string | null;
       imageUrls: unknown;
@@ -62,6 +63,7 @@ export class PublishService {
       throw new BadRequestException('该商店缺少 webhookSecret/apiKey，无法调用插件发布端点');
     }
     const body = JSON.stringify({
+      sourceUrl: collected.sourceUrl,
       title: collected.title,
       description: collected.description ?? '',
       images: Array.isArray(collected.imageUrls) ? collected.imageUrls : [],

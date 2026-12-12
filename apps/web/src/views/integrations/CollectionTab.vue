@@ -14,6 +14,10 @@ const loading = ref(false);
 const stores = ref<{ id: string; name: string; status: string }[]>([]);
 const publishingId = ref<string | null>(null);
 const publishStoreId = ref<Record<string, string>>({});
+// 批量发布
+const selectedIds = ref<string[]>([]);
+const batchStoreId = ref('');
+const batchPublishing = ref(false);
 
 // 浏览器插件要回传的后端地址：优先取当前环境配置，本地用 13000。
 const apiBase = import.meta.env.VITE_API_BASE_URL || window.location.origin;
@@ -117,6 +121,39 @@ async function removeProduct(p: CollectedProduct) {
   }
 }
 
+function onSelectionChange(rows: CollectedProduct[]) {
+  selectedIds.value = rows.map((r) => r.id);
+}
+
+async function batchPublish() {
+  if (selectedIds.value.length === 0) {
+    ElMessage.warning('请先勾选要发布的商品');
+    return;
+  }
+  if (!batchStoreId.value) {
+    ElMessage.warning('请选择批量发布的目标商城');
+    return;
+  }
+  batchPublishing.value = true;
+  let ok = 0;
+  let fail = 0;
+  for (const id of selectedIds.value) {
+    try {
+      await collectionApi.publish(id, batchStoreId.value);
+      ok++;
+    } catch {
+      fail++;
+    }
+  }
+  batchPublishing.value = false;
+  if (fail === 0) {
+    ElMessage.success(`已成功发布 ${ok} 个商品`);
+  } else {
+    ElMessage.warning(`发布完成：成功 ${ok} 个，失败 ${fail} 个`);
+  }
+  await loadList();
+}
+
 onMounted(() => {
   loadList();
   loadStores();
@@ -168,48 +205,77 @@ onMounted(() => {
     </el-card>
 
     <el-card shadow="never" style="margin-top: 16px" v-loading="loading">
-      <template #header>已采集商品（{{ list.length }}）</template>
-      <el-empty v-if="!loading && list.length === 0" description="暂无采集商品，粘贴链接开始采集" :image-size="80" />
-
-      <div v-for="p in list" :key="p.id" style="margin-bottom: 16px; border-bottom: 1px solid var(--sb-hairline); padding-bottom: 16px">
-        <div style="display: flex; gap: 12px; align-items: flex-start">
-          <img v-if="p.imageUrls.length" :src="p.imageUrls[0]" style="width: 72px; height: 72px; object-fit: cover; border-radius: 6px" />
-          <div style="flex: 1">
-            <div style="font-weight: 600">{{ p.title }}</div>
-            <div style="font-size: 12px; color: var(--sb-body); margin-top: 4px">
-              {{ p.source === 'TMALL' ? '天猫' : '淘宝' }} · {{ p.externalId || '—' }}
-              <el-tag size="small" style="margin-left: 8px" :type="p.status === 'PUBLISHED' ? 'success' : 'info'">
-                {{ p.status === 'PUBLISHED' ? '已发布' : '已采集' }}
-              </el-tag>
-            </div>
-
-            <el-table :data="p.skus" size="small" border style="margin-top: 8px">
-              <el-table-column prop="name" label="SKU" min-width="160" />
-              <el-table-column label="成本价" width="120">
-                <template #default="{ row }">¥{{ row.sourcePrice }}</template>
-              </el-table-column>
-              <el-table-column label="零售价（可改）" width="180">
-                <template #default="{ row }">
-                  <el-input
-                    :model-value="row.retailPrice"
-                    size="small"
-                    @change="(v: string) => changePrice(row.id, v)"
-                  />
-                </template>
-              </el-table-column>
-              <el-table-column prop="stock" label="库存" width="90" />
-            </el-table>
-
-            <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center">
-              <el-select v-model="publishStoreId[p.id]" placeholder="选择目标商城" size="small" style="width: 220px">
-                <el-option v-for="s in stores" :key="s.id" :label="`${s.name}（${s.status}）`" :value="s.id" />
-              </el-select>
-              <el-button type="primary" size="small" :loading="publishingId === p.id" @click="publishProduct(p)">发布到商城</el-button>
-              <el-button size="small" type="danger" plain @click="removeProduct(p)">删除</el-button>
-            </div>
+      <template #header>
+        <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px">
+          <span>已采集商品（{{ list.length }}）</span>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <el-select v-model="batchStoreId" placeholder="批量发布目标商城" size="small" style="width: 220px">
+              <el-option v-for="s in stores" :key="s.id" :label="`${s.name}（${s.status}）`" :value="s.id" />
+            </el-select>
+            <el-button type="primary" size="small" :loading="batchPublishing" :disabled="selectedIds.length === 0" @click="batchPublish">
+              批量发布所选（{{ selectedIds.length }}）
+            </el-button>
           </div>
         </div>
-      </div>
+      </template>
+      <el-empty v-if="!loading && list.length === 0" description="暂无采集商品，粘贴链接开始采集" :image-size="80" />
+
+      <el-table
+        v-else
+        :data="list"
+        border
+        row-key="id"
+        @selection-change="onSelectionChange"
+      >
+        <el-table-column type="selection" width="46" reserve-selection />
+        <el-table-column label="商品" min-width="240">
+          <template #default="{ row }">
+            <div style="display: flex; gap: 10px; align-items: center">
+              <img v-if="row.imageUrls.length" :src="row.imageUrls[0]" style="width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex-shrink: 0" />
+              <div>
+                <div style="font-weight: 600; line-height: 1.4">{{ row.title }}</div>
+                <div style="font-size: 12px; color: var(--sb-body); margin-top: 3px">
+                  {{ row.source === 'TMALL' ? '天猫' : '淘宝' }} · {{ row.externalId || '—' }}
+                </div>
+              </div>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="SKU / 价格" min-width="260">
+          <template #default="{ row }">
+            <div v-for="s in row.skus" :key="s.id" style="font-size: 12px; line-height: 1.9; display: flex; align-items: center; gap: 6px">
+              <span style="flex-shrink: 0">{{ s.name }}</span>
+              <span style="color: var(--sb-body); flex-shrink: 0">成本 ¥{{ s.sourcePrice }}</span>
+              <span style="color: var(--sb-accent); flex-shrink: 0">售</span>
+              <el-input
+                :model-value="s.retailPrice"
+                size="small"
+                style="width: 90px"
+                @change="(v: string) => changePrice(s.id, v)"
+              />
+              <span style="color: var(--sb-body); flex-shrink: 0">库存 {{ s.stock }}</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status === 'PUBLISHED' ? 'success' : 'info'">
+              {{ row.status === 'PUBLISHED' ? '已发布' : '已采集' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="260" fixed="right">
+          <template #default="{ row }">
+            <div style="display: flex; gap: 6px; align-items: center">
+              <el-select v-model="publishStoreId[row.id]" placeholder="目标商城" size="small" style="width: 130px">
+                <el-option v-for="s in stores" :key="s.id" :label="s.name" :value="s.id" />
+              </el-select>
+              <el-button type="primary" size="small" :loading="publishingId === row.id" @click="publishProduct(row)">发布</el-button>
+              <el-button size="small" type="danger" plain @click="removeProduct(row)">删除</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
     </el-card>
   </div>
 </template>
