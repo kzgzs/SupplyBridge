@@ -670,6 +670,26 @@
         }
         return dims;
       })(),
+      // SKU 面板内部结构 dump（深度 5 层，用于精准定位颜色/尺码选项的真实类名）
+      skuPanelHtml: (() => {
+        const panel = document.querySelector('#SkuPanel_tbpcDetail_ssr2025, [id*="SkuPanel"], .GeneralSkuPanel, [class*="GeneralSkuPanel"], [class*="skuPanel"], [class*="SkuPanel"]');
+        if (!panel) return null;
+        function dump(el, depth, out) {
+          if (depth > 5 || out.length >= 120) return;
+          const tag = el.tagName ? el.tagName.toLowerCase() : '';
+          const cls = typeof el.className === 'string' ? el.className.replace(/\s+/g, ' ').trim() : '';
+          const id = el.id || '';
+          const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+          // 只记录有类名/文本/图片的元素
+          if (cls || id || text) {
+            out.push(`${'  '.repeat(depth)}<${tag}${id ? '#' + id : ''}${cls ? '.' + cls.split(' ').join('.') : ''}> ${text}`);
+          }
+          for (const child of el.children) dump(child, depth + 1, out);
+        }
+        const out = [];
+        dump(panel, 0, out);
+        return out;
+      })(),
       imageCount: extractImages().length,
       imageUrls: extractImages().slice(0, 5),
       descriptionLength: (fullPayload.description || '').length,

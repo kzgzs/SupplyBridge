@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SupplyBridge 单链接铺货采集",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "在淘宝/天猫商品页一键采集商品标题、图片、SKU 与价格，回传到 SupplyBridge 后台，实现单链接铺货。",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["https://*.taobao.com/*", "https://*.tmall.com/*"],
