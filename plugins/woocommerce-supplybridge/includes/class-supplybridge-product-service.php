@@ -280,27 +280,39 @@ class SupplyBridge_Product_Service {
 		$children = $product->get_children();
 		$sample   = array();
 		foreach ($children as $i => $cid) {
-			if ($i >= 3) {
+			if ($i >= 2) {
 				break;
 			}
 			$v = wc_get_product($cid);
 			if (!$v) {
 				continue;
 			}
+			// 直接读变体 post_meta，拿到真实的 attribute_* meta key（含 sanitize_title 后的 key）。
+			$raw_meta = get_post_meta($cid);
+			$attr_meta = array();
+			foreach ($raw_meta as $k => $val) {
+				if (strpos($k, 'attribute_') === 0) {
+					$attr_meta[$k] = maybe_unserialize($val[0]);
+				}
+			}
 			$sample[] = array(
-				'id'       => $cid,
-				'price'    => $v->get_regular_price(),
-				'status'   => $v->get_status(),
-				'attrs'    => $v->get_attributes(),
+				'id'           => $cid,
+				'price'        => $v->get_regular_price(),
+				'status'       => $v->get_status(),
+				'attrs'        => $v->get_attributes(),
+				'raw_attr_meta'=> $attr_meta,
 			);
 		}
+		// 商品属性（_product_attributes），看 name/id 与 option 的原始存储。
+		$product_attrs = get_post_meta($product->get_id(), '_product_attributes', true);
 		$this->logger->info('变体创建完成', array(
-			'product_id'    => $product->get_id(),
-			'variation_cnt' => count($children),
-			'parsed_cnt'    => count($parsed),
-			'dimensions'    => array_keys($dimensions),
-			'price_range'   => $prices ? array(min($prices), max($prices)) : array(),
-			'sample'        => $sample,
+			'product_id'      => $product->get_id(),
+			'variation_cnt'   => count($children),
+			'parsed_cnt'      => count($parsed),
+			'dimensions'      => array_keys($dimensions),
+			'price_range'     => $prices ? array(min($prices), max($prices)) : array(),
+			'sample'          => $sample,
+			'product_attributes' => $product_attrs,
 		));
 	}
 
