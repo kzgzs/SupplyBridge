@@ -243,18 +243,23 @@ onMounted(() => {
         </el-table-column>
         <el-table-column label="SKU / 价格" min-width="260">
           <template #default="{ row }">
-            <div v-for="s in row.skus" :key="s.id" style="font-size: 12px; line-height: 1.9; display: flex; align-items: center; gap: 6px">
-              <span style="flex-shrink: 0">{{ s.name }}</span>
-              <span style="color: var(--sb-body); flex-shrink: 0">成本 ¥{{ s.sourcePrice }}</span>
-              <span style="color: var(--sb-accent); flex-shrink: 0">售</span>
-              <el-input
-                :model-value="s.retailPrice"
-                size="small"
-                style="width: 90px"
-                @change="(v: string) => changePrice(s.id, v)"
-              />
-              <span style="color: var(--sb-body); flex-shrink: 0">库存 {{ s.stock }}</span>
-            </div>
+            <template v-if="row.skus && row.skus.length">
+              <div v-for="s in row.skus.slice(0, 1)" :key="s.id" style="font-size: 12px; line-height: 1.9; display: flex; align-items: center; gap: 6px">
+                <span style="flex-shrink: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap" :title="s.name">{{ s.name }}</span>
+                <span style="color: var(--sb-body); flex-shrink: 0">成本 ¥{{ s.sourcePrice }}</span>
+                <span style="color: var(--sb-accent); flex-shrink: 0">售</span>
+                <el-input
+                  :model-value="s.retailPrice"
+                  size="small"
+                  style="width: 90px"
+                  @change="(v: string) => changePrice(s.id, v)"
+                />
+                <span style="color: var(--sb-body); flex-shrink: 0">库存 {{ s.stock }}</span>
+              </div>
+              <div v-if="row.skus.length > 1" style="font-size: 11px; color: var(--sb-body); opacity: 0.7; line-height: 1.6">
+                共 {{ row.skus.length }} 个规格（颜色/尺码），发布后到 WP 修改价格
+              </div>
+            </template>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="90">
