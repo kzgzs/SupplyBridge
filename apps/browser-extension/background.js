@@ -20,26 +20,47 @@ async function extractFromActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.id) throw new Error('未找到活动标签页');
 
-  // 第一步：触发详情加载 —— 滚动到底部 + 尝试点击「商品详情」tab，等待渲染。
+  // 第一步：触发详情加载 —— 点击「图文详情」tab + 滚动详情区触发懒加载 + 等待渲染。
   await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: async () => {
-      // 尝试点击详情相关 tab（天猫/淘宝详情 tab 文案常见「商品详情」「图文详情」「宝贝详情」）
-      const tabTexts = ['商品详情', '图文详情', '宝贝详情', '详情', '商品介绍'];
-      const candidates = Array.from(document.querySelectorAll('a, li, div, span, button, [role="tab"]'));
+      // 点击详情 tab（天猫文案「新图文详情」「图文详情」「商品详情」等）
+      const tabTexts = ['图文详情', '商品详情', '宝贝详情', '详情'];
+      const candidates = Array.from(document.querySelectorAll('a, li, div, span, button, [role="tab"], [class*="tabDetailItemTitle"]'));
       for (const el of candidates) {
         const t = (el.textContent || '').trim();
-        if (tabTexts.some((x) => t === x) && el.offsetParent !== null) {
+        // 精确或包含匹配
+        if (tabTexts.some((x) => t === x || t.includes(x)) && el.offsetParent !== null) {
           try {
-            el.click();
+            // 优先点击其可点击父级
+            const clickable = el.closest('[class*="tabDetailItem"]') || el;
+            clickable.click();
             break;
           } catch (e) {}
         }
       }
-      // 滚动到底部触发懒加载
-      window.scrollTo(0, document.body.scrollHeight);
-      // 等详情渲染
-      await new Promise((r) => setTimeout(r, 1500));
+      // 滚动到详情容器触发懒加载
+      const descContainers = [
+        document.querySelector('.descV8-container'),
+        document.querySelector('.desc-root'),
+        document.querySelector('#imageTextInfo-content'),
+        document.querySelector('.descV8-richtext'),
+        document.querySelector('#J_DivItemDesc'),
+      ].filter(Boolean);
+      for (const c of descContainers) {
+        try {
+          c.scrollIntoView({ block: 'start' });
+          break;
+        } catch (e) {}
+      }
+      // 逐步滚动详情区，触发所有懒加载图
+      const detailEl = descContainers[0] || document.body;
+      const total = detailEl.scrollHeight || document.body.scrollHeight;
+      for (let y = 0; y <= total; y += 400) {
+        window.scrollTo(0, y);
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      await new Promise((r) => setTimeout(r, 1200));
       window.scrollTo(0, 0);
     },
   });
