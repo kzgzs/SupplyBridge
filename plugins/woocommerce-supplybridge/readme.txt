@@ -5,7 +5,7 @@ Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
 WC requires at least: 7.0
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 License: GPLv2 or later
 
 将 WooCommerce 商城连接到 SupplyBridge 供应链自动推单平台。
@@ -20,6 +20,8 @@ License: GPLv2 or later
 4. 在 WooCommerce > SupplyBridge 中配置连接
 
 == Changelog ==
+= 1.0.8 =
+* 修复可变商品规格选择报「没有符合您的选择条件的产品」：属性改用 WooCommerce 本地属性（非全局 taxonomy），变体 attribute 键值原样中文精确匹配，解决中文维度名 sanitize 后变体与商品属性对不上
 = 1.0.5 =
 * 商品发布支持详情图（detailImages）：侧载详情图后以 <img> 追加到商品描述，展示商品详情图文
 = 1.0.4 =

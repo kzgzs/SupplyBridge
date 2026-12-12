@@ -200,23 +200,20 @@ class SupplyBridge_Product_Service {
 			return;
 		}
 
-		// 3) 创建全局属性（用于「从以下选项中选择」）。
+		// 3) 创建「本地属性」（custom attribute，非全局 taxonomy）。
+		//    关键：天猫/淘宝的中文维度名（「配置」「套餐类型」「颜色分类」）若走全局 taxonomy
+		//    （pa_ + sanitize_title），中文 sanitize 后变成 URL 编码串，变体的 attribute key/value
+		//    与商品属性对不上，导致 WooCommerce 前端选规格时永远匹配不到变体，
+		//    报「没有符合您的选择条件的产品」。因此统一用本地属性：name/value 原样中文、精确匹配。
 		$wc_attributes = array();
-		$dim_slugs     = array(); // name -> attribute slug
 		foreach ($dimensions as $name => $dim) {
 			$attribute = new WC_Product_Attribute();
+			$attribute->set_id(0); // 0 表示本地属性（非 taxonomy）
 			$attribute->set_name($name);
 			$attribute->set_options($dim['values']);
 			$attribute->set_visible(true);
 			$attribute->set_variation(true);
 			$wc_attributes[] = $attribute;
-
-			// 生成 slug（WP 属性 taxonomy 名）。
-			$slug = 'pa_' . sanitize_title($name);
-			$dim_slugs[$name] = $slug;
-
-			// 注册属性 taxonomy 术语（如 pa_color / pa_size）。
-			$this->ensure_attribute_terms($name, $slug, $dim['values']);
 		}
 		$product->set_attributes($wc_attributes);
 		$product->save();
@@ -234,14 +231,14 @@ class SupplyBridge_Product_Service {
 			$variation = new WC_Product_Variation();
 			$variation->set_parent_id($product->get_id());
 
-			// 设置属性（slug => value）。
+			// 设置属性（本地属性：name => value 原样中文，与商品属性精确匹配）。
 			$var_attrs = array();
 			foreach ($p['attributes'] as $attr) {
 				$name = $attr['name'];
-				if (!isset($dim_slugs[$name])) {
+				if ($name === '' || !isset($dimensions[$name])) {
 					continue;
 				}
-				$var_attrs[$dim_slugs[$name]] = $attr['value'];
+				$var_attrs[$name] = $attr['value'];
 			}
 			$variation->set_attributes($var_attrs);
 
