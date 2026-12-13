@@ -30,7 +30,7 @@ export class ProcurementService {
       where: { id, tenantId: user.tenantId },
       include: {
         supplier: { select: { id: true, name: true, code: true } },
-        items: true,
+        items: { include: { orderItem: { select: { id: true, skuId: true, salePrice: true, titleSnapshot: true } } } },
         shipments: true,
         order: {
           select: {
@@ -39,6 +39,7 @@ export class ProcurementService {
             status: true,
             externalOrderId: true,
             currency: true,
+            shippingAddress: true,
           },
         },
       },

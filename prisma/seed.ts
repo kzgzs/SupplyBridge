@@ -97,6 +97,16 @@ async function seed() {
       encryptedCredentials: 'enc:wc_ck_cs_demo_a',
     },
   });
+  // 演示 1688 采购账号（演示链路用；真实上线请在后台换绑真实授权）
+  const alibabaAccountA = await prisma.integrationAccount.create({
+    data: {
+      tenantId: tenantA.id,
+      storeId: storeA.id,
+      provider: 'ALIBABA_1688',
+      encryptedCredentials: 'enc:demo_alibaba_a',
+      status: 'ACTIVE',
+    },
+  });
 
   // 两个供应商（演示拆单）
   const supplierEast = await prisma.supplier.create({
@@ -106,6 +116,7 @@ async function seed() {
       name: '华东仓储供应商',
       contactName: '东仓联系人',
       contactEmail: 'east@supplier.test',
+      settings: { alibaba1688: { accountId: alibabaAccountA.id, allowedModes: ['GENERAL', 'FENXIAO'] } },
     },
   });
   const supplierSouth = await prisma.supplier.create({
@@ -115,6 +126,7 @@ async function seed() {
       name: '华南仓储供应商',
       contactName: '南仓联系人',
       contactEmail: 'south@supplier.test',
+      settings: { alibaba1688: { accountId: alibabaAccountA.id, allowedModes: ['GENERAL', 'FENXIAO'] } },
     },
   });
 
@@ -190,6 +202,8 @@ async function seed() {
       priority: 1,
       safetyStock: 10,
       maxPurchasePrice: D('40.0000'),
+      externalSpecId: 'SPEC-EAST-RED-M',
+      externalSkuId: 'SKU-EAST-RED-M',
     },
   });
   await prisma.productMapping.create({
@@ -200,6 +214,8 @@ async function seed() {
       priority: 1,
       safetyStock: 10,
       maxPurchasePrice: D('40.0000'),
+      externalSpecId: 'SPEC-SOUTH-BLUE-M',
+      externalSkuId: 'SKU-SOUTH-BLUE-M',
     },
   });
 
@@ -236,6 +252,15 @@ async function seed() {
       currency: 'CNY',
       totalSaleAmount: D('298.5000'),
       customerRef: 'cust_****',
+      shippingAddress: {
+        receiverName: '张三',
+        phone: '13800000000',
+        provinceName: '河南省',
+        cityName: '南阳市',
+        districtName: '卧龙区',
+        detailAddress: '某路1号',
+        postcode: '473000',
+      },
       placedAt: new Date(),
     },
   });

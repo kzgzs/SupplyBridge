@@ -6,15 +6,24 @@ import type { AlibabaCatalogClient, AlibabaOfferDetail, AlibabaOfferSku } from '
 export class MockAlibaba1688CatalogClient implements AlibabaCatalogClient {
   readonly source = 'MOCK_1688' as const;
   private readonly offers = new Map<string, AlibabaOfferDetail>();
+  private readonly demoOfferIds = new Set<string>();
 
   seedOffer(offer: AlibabaOfferDetail): void {
     this.offers.set(offer.offerId, offer);
   }
 
+  // 演示商品库存视为实时刷新，避免服务运行久了演示预览报库存过期
+  seedDemoOffer(offer: AlibabaOfferDetail): void {
+    this.demoOfferIds.add(offer.offerId);
+    this.seedOffer(offer);
+  }
+
   async getOffer({ offerId }: { offerId: string }): Promise<AlibabaOfferDetail> {
     const offer = this.offers.get(offerId);
     if (!offer) throw new Error(`MOCK 1688 商品不存在或当前无法查询： ${offerId}`);
-    return structuredClone(offer);
+    const clone = structuredClone(offer);
+    if (this.demoOfferIds.has(offerId)) clone.observedAt = new Date().toISOString();
+    return clone;
   }
 
   async getOfferSkus(input: { offerId: string }): Promise<AlibabaOfferSku[]> {
