@@ -11,11 +11,10 @@ import { MockAlibaba1688ProcurementClient } from '../integrations/mock-alibaba-p
 import { AlibabaProcurementService } from '../integrations/alibaba-procurement.service';
 import { FulfillmentModule } from '../fulfillment/fulfillment.module';
 import { InventoryModule } from '../inventory/inventory.module';
-import { AlibabaBridgeModule } from '../integrations/connectors/alibaba-1688/alibaba-bridge.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 
 @Module({
-  imports: [FulfillmentModule, InventoryModule, AlibabaBridgeModule, IntegrationsModule],
+  imports: [FulfillmentModule, InventoryModule, IntegrationsModule],
   providers: [
     MockSupplierConnector,
     SupplierConnectorRouter,

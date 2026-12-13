@@ -3,25 +3,6 @@
 // Endpoints/payloads reproduced verbatim from the compiled client object.
 import { http } from './http';
 
-export interface GateStoreRow {
-  storeId: string;
-  storeName: string;
-  state: string;
-  bridgeConfigured: boolean;
-  reasons: string[];
-  checkedAt: string;
-}
-export interface GateStatus {
-  scope: 'TENANT_AGGREGATE' | 'STORE';
-  state: string;
-  liveProcurementEnabled: boolean;
-  stores: GateStoreRow[];
-  storeId?: string;
-  storeName?: string;
-  bridgeConfigured?: boolean;
-  reasons?: string[];
-  checkedAt?: string;
-}
 export interface IntegrationAccount {
   id: string;
   status: 'ACTIVE' | 'EXPIRED' | 'REVOKED';
@@ -59,8 +40,6 @@ export interface StoreBindingList {
 }
 
 export const integrationsApi = {
-  gateStatus: (storeId?: string) =>
-    http.get<GateStatus>('/integrations/1688/bridge/gate', { params: storeId ? { storeId } : undefined }),
   listAccounts: () => http.get<IntegrationAccount[]>('/integrations/1688'),
   updateSharedScope: (id: string, sharedAcrossStores: boolean) =>
     http.patch(`/integrations/1688/${id}/shared-scope`, { sharedAcrossStores }),

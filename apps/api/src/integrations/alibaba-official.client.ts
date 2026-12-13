@@ -280,7 +280,7 @@ export class AlibabaOfficialClient {
     const { payload, rawText } = await this.call(account, 'com.alibaba.trade', 'alibaba.trade.fastCreateOrder', {
       flow: input.mode === 'FENXIAO' ? 'saleproxy' : 'general',
       outOrderId: input.outOrderId,
-      message: `SupplyBridge ${input.outOrderId}`.slice(0, 500),
+      message: `PO-${input.outOrderId}`.slice(0, 500),
       addressParam: JSON.stringify(toOfficialAddress(input.address)),
       cargoParamList: JSON.stringify(input.items.map((i) => ({ offerId: i.offerId, specId: i.specId, quantity: i.quantity }))),
     });

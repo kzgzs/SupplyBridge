@@ -7,7 +7,6 @@ import { AfterSalesModule } from './after-sales/after-sales.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { IntegrationsModule } from './integrations/integrations.module';
-import { AlibabaBridgeModule } from './integrations/connectors/alibaba-1688/alibaba-bridge.module';
 import { HealthModule } from './health/health.module';
 import { OperationsModule } from './operations/operations.module';
 import { OrdersModule } from './orders/orders.module';
@@ -57,7 +56,6 @@ import { THROTTLER_POLICIES } from './throttle/throttle.policies';
     CatalogModule,
     InventoryModule,
     IntegrationsModule,
-    AlibabaBridgeModule,
     TenantMembersModule,
     OrdersModule,
     ProcurementModule,

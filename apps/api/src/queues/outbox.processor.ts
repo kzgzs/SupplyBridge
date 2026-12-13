@@ -6,17 +6,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SupplierConnectorRouter } from '../connectors/supplier-connector.router';
 import { SupplierTimeoutError } from '../connectors/supplier-connector.types';
 import { MockCatalogConnector } from '../connectors/mock-catalog.connector';
-import { ConnectorError, type CreateSupplierOrderInput, type FenxiaoRelationship, type FenxiaoQualificationState, type RemotePurchaseMode } from '../connectors/connector-sdk';
+import { ConnectorError, type CreateSupplierOrderInput } from '../connectors/connector-sdk';
 import { decidePurchaseExistence } from '../connectors/purchase-recovery.policy';
 import { FulfillmentStateService } from '../fulfillment/state-machine';
 import { InventoryReservationService } from '../inventory/inventory-reservation.service';
 import { PURCHASE_VERIFICATION_ORDER } from '../procurement/verification-order';
 import { AlibabaProcurementService } from '../integrations/alibaba-procurement.service';
-import { Alibaba1688BridgeConnector } from '../integrations/connectors/alibaba-1688/alibaba-1688-bridge.connector';
-import {
-  AlibabaAccountRouteException,
-  AlibabaAccountRouter,
-} from '../integrations/alibaba-account-router.service';
 
 export class LeaseLostError extends Error {
   readonly code = 'LEASE_LOST';
@@ -36,8 +31,6 @@ export class OutboxProcessor {
     private readonly states: FulfillmentStateService,
     private readonly inventoryReservations: InventoryReservationService,
     private readonly alibabaProcurement: AlibabaProcurementService,
-    private readonly alibabaBridge: Alibaba1688BridgeConnector,
-    private readonly accountRouter: AlibabaAccountRouter,
   ) {}
 
   private async raiseAlert(
@@ -888,142 +881,6 @@ export class OutboxProcessor {
     });
   }
 
-  /**
-   * 通用 Outbox 采购路径的 1688 模式解析（第四十三阶段）。
-   *
-   * mode 的唯一权威来源是已持久化的 AlibabaPurchaseAttempt：它在采购发起时由成功的
-   * 1688 订单预览确定并落库，Outbox 执行/重试/接管时只读取该记录，绝不依据前端参数、
-   * 商品当前配置或默认值重新推断。不存在采购尝试的普通供应商采购返回 null，继续走
-   * Mock 通用连接器，且不强制 mode（GENERAL/FENXIAO 强制校验仅限 1688 桥接路径）。
-   *
-   * 任何归属、模式或预览不一致都失败关闭：记录审计并抛出不可重试的 INVALID_REQUEST，
-   * 由既有死信逻辑终结任务，不发出桥接 HTTP 请求，也不伪装成 unknown。
-   */
-  private async resolveAlibabaPurchaseRoute(
-    current: OutboxTask,
-    po: { id: string; tenantId: string; supplierId: string },
-    payload: Prisma.JsonObject,
-  ): Promise<{
-    mode: RemotePurchaseMode;
-    routedStoreId: string;
-    fenxiaoRelationship?: FenxiaoRelationship;
-  } | null> {
-    const attempt = await this.prisma.alibabaPurchaseAttempt.findUnique({
-      where: { purchaseOrderId: po.id },
-    });
-    if (!attempt) return null;
-
-    const block = async (message: string): Promise<never> => {
-      await this.raisePurchaseOrderAlert(
-        current.tenantId,
-        'purchase_order.mode_route_blocked',
-        po.id,
-        message,
-      );
-      throw ConnectorError.invalidRequest(message);
-    };
-
-    if (attempt.tenantId !== current.tenantId || attempt.tenantId !== po.tenantId) {
-      return block('1688 采购尝试租户归属与采购任务不一致，已阻止执行');
-    }
-    if (attempt.mode !== AlibabaPurchaseMode.GENERAL && attempt.mode !== AlibabaPurchaseMode.FENXIAO) {
-      return block('采购模式缺失或不合法，仅支持 GENERAL/FENXIAO');
-    }
-    // 任务载荷若显式携带 mode，必须与持久化尝试一致，防止任务数据被篡改后静默更换模式。
-    const payloadMode = payload.mode === undefined || payload.mode === null ? null : String(payload.mode);
-    if (payloadMode && payloadMode !== attempt.mode) {
-      return block('采购任务声明的模式与持久化采购尝试不一致，已阻止执行');
-    }
-
-    // 预览是采购模式的原始权威记录：attempt.mode 在创建时即取自 preview.mode，
-    // 两者背离说明历史数据被篡改，必须阻断而不是采用任一值。
-    const preview = await this.prisma.alibabaOrderPreview.findUnique({
-      where: { id: attempt.previewId },
-    });
-    if (
-      !preview
-      || preview.tenantId !== current.tenantId
-      || preview.status !== 'SUCCESS'
-      || preview.mode !== attempt.mode
-    ) {
-      return block('采购尝试关联的订单预览缺失、状态异常或模式不一致，已阻止执行');
-    }
-
-    // 第四十四阶段：执行期只校验冻结的账号/商店路由快照，绝不重新选号。
-    // 账号被撤销/过期、商店作用域变化或历史数据缺少快照时，失败关闭转不可重试死信。
-    let route;
-    try {
-      route = await this.accountRouter.verifySnapshot({
-        tenantId: current.tenantId,
-        integrationAccountId: attempt.integrationAccountId,
-        routedStoreId: attempt.routedStoreId,
-      });
-    } catch (error) {
-      if (error instanceof AlibabaAccountRouteException) {
-        return block(`1688 账号路由快照校验失败（${error.errorCode}）：${error.message}`);
-      }
-      throw error;
-    }
-
-    const resolved: {
-      mode: RemotePurchaseMode;
-      routedStoreId: string;
-      fenxiaoRelationship?: FenxiaoRelationship;
-    } = {
-      mode: attempt.mode,
-      routedStoreId: route.storeId,
-    };
-    if (attempt.mode === AlibabaPurchaseMode.FENXIAO) {
-      // 代销资格只承认成功预览 resultSnapshot 中冻结的证据，不从当前商品/供应商配置重新推断。
-      const snapshot = preview.resultSnapshot as unknown;
-      const evidence = this.readFenxiaoEvidence(snapshot);
-      if (!evidence) {
-        return block('FENXIAO 采购预览缺少可验证的代销关系凭证，已阻止建单');
-      }
-      if (evidence.qualification === 'UNVERIFIED') {
-        return block('FENXIAO 代销关系资格为未验证（UNVERIFIED），禁止采购建单');
-      }
-      resolved.fenxiaoRelationship = {
-        active: true,
-        supplierId: po.supplierId,
-        qualification: evidence.qualification,
-        evidenceSource: evidence.evidenceSource,
-        verifiedAt: evidence.verifiedAt ?? null,
-      };
-    }
-    return resolved;
-  }
-
-  /**
-   * 从预览结果快照中提取并校验代销关系证据。
-   * 仅接受三态枚举；结构缺失、active 非真或资格无法识别时返回 null 由调用方失败关闭。
-   */
-  private readFenxiaoEvidence(
-    snapshot: unknown,
-  ): { qualification: FenxiaoQualificationState; evidenceSource?: string; verifiedAt?: string | null } | null {
-    if (!snapshot || typeof snapshot !== 'object') return null;
-    const relationship = (snapshot as Record<string, unknown>).fenxiaoRelationship;
-    if (!relationship || typeof relationship !== 'object') return null;
-    const record = relationship as Record<string, unknown>;
-    if (record.active !== true) return null;
-    const qualification = record.qualification;
-    if (
-      qualification !== 'MOCK_TEST'
-      && qualification !== 'UNVERIFIED'
-      && qualification !== 'OFFICIAL_VERIFIED'
-    ) {
-      return null;
-    }
-    return {
-      qualification,
-      evidenceSource: typeof record.evidenceSource === 'string' ? record.evidenceSource : undefined,
-      verifiedAt:
-        typeof record.verifiedAt === 'string' || record.verifiedAt === null
-          ? (record.verifiedAt as string | null)
-          : null,
-    };
-  }
-
   async process(outboxId: string): Promise<void> {
     const current = await this.acquireLease(outboxId);
     if (!current) return;
@@ -1379,17 +1236,9 @@ export class OutboxProcessor {
         return;
       }
 
-      // 1688 采购尝试存在时切换到桥接路由：mode/代销关系凭证全部来自持久化尝试与成功预览；
-      // 无尝试的普通供应商采购保持 Mock 通用连接器原样，不附加也不强制 mode。
-      const alibabaRoute = await this.resolveAlibabaPurchaseRoute(current, po, payload);
-
       this.assertLeaseCurrent(current);
       const existenceDecision = decidePurchaseExistence(
-        await this.executeWithLeaseRenewal(current, () => (
-          alibabaRoute
-            ? this.alibabaBridge.purchaseOrderExists(idempotencyKey, { tenantId: po.tenantId })
-            : this.suppliers.purchaseOrderExists(idempotencyKey)
-        )),
+        await this.executeWithLeaseRenewal(current, () => this.suppliers.purchaseOrderExists(idempotencyKey)),
       );
       if (existenceDecision.action === 'blocked') {
         throw new ConnectorError(
@@ -1464,23 +1313,9 @@ export class OutboxProcessor {
             quantity: item.quantity,
             costPrice: item.costPrice.toString(),
           })),
-          // 仅 1688 桥接路由注入 mode；通用 Mock 连接器不强制该字段，保持原有行为。
-          ...(alibabaRoute
-            ? {
-                mode: alibabaRoute.mode,
-                routedStoreId: alibabaRoute.routedStoreId,
-                ...(alibabaRoute.fenxiaoRelationship
-                  ? { fenxiaoRelationship: alibabaRoute.fenxiaoRelationship }
-                  : {}),
-              }
-            : {}),
         };
         this.assertLeaseCurrent(current);
-        const created = await this.executeWithLeaseRenewal(current, () => (
-          alibabaRoute
-            ? this.alibabaBridge.createPurchaseOrder(createInput)
-            : this.suppliers.createPurchaseOrder(createInput)
-        ));
+        const created = await this.executeWithLeaseRenewal(current, () => this.suppliers.createPurchaseOrder(createInput));
         if (created.status !== 'supported') {
           if (created.status === 'failed' || created.status === 'unsupported') {
             await this.markCreateCallCompleted(current);

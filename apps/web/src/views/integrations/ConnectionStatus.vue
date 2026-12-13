@@ -3,7 +3,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { integrationsApi, type GateStatus, type IntegrationAccount } from '../../api/integrations';
+import { integrationsApi, type IntegrationAccount } from '../../api/integrations';
 import { growthApi } from '../../api/growth';
 import { useAuthStore } from '../../stores/auth';
 import AlibabaBindingManager from './AlibabaBindingManager.vue';
@@ -11,8 +11,7 @@ import CollectionTab from './CollectionTab.vue';
 import StoreManagement from './StoreManagement.vue';
 import HelpTip from '../../components/HelpTip.vue';
 import {
-  accountScopeLabel, accountStatusLabel, gateRowsFor, gateStateLabel, gateStateTagType,
-  hasEncryptedCredentials, liveProcurementLabel,
+  accountScopeLabel, accountStatusLabel, hasEncryptedCredentials,
 } from './connection-status.display';
 
 const auth = useAuthStore();
@@ -25,21 +24,18 @@ const activeTab = ref('stores');
 
 const loading = ref(false);
 const loadError = ref('');
-const gate = ref<GateStatus | null>(null);
 const accounts = ref<IntegrationAccount[]>([]);
 const leakDetected = ref(false);
 const switchingId = ref<string | null>(null);
 
 const leakedAccounts = computed(() => accounts.value.filter((a) => hasEncryptedCredentials(a)));
 const safeAccounts = computed(() => accounts.value.filter((a) => !hasEncryptedCredentials(a)));
-const gateRows = computed(() => (gate.value ? gateRowsFor(gate.value) : []));
 
 async function load() {
   loading.value = true;
   loadError.value = '';
   try {
-    const [g, a] = await Promise.all([integrationsApi.gateStatus(), integrationsApi.listAccounts()]);
-    gate.value = g.data;
+    const a = await integrationsApi.listAccounts();
     accounts.value = a.data;
     leakDetected.value = leakedAccounts.value.length > 0;
   } catch (err) {
@@ -283,37 +279,6 @@ webhook_secret  = 控制台生成（推单签名密钥）</pre>
       />
     </el-space>
 
-    <el-card v-if="gate" shadow="never" style="margin-bottom: 16px">
-      <template #header>
-        <el-space>
-          <span>双端门禁状态（按商店逐店展示，不静默取第一家）</span>
-          <el-tag :type="gateStateTagType(gate.state)">{{ gateStateLabel(gate.state) }}</el-tag>
-          <el-tag type="info">真实采购：{{ liveProcurementLabel(gate.liveProcurementEnabled) }}</el-tag>
-        </el-space>
-      </template>
-      <el-table :data="gateRows" border>
-        <el-table-column prop="storeName" label="商店" min-width="160" />
-        <el-table-column label="门禁状态" width="180">
-          <template #default="{ row }">
-            <el-tag :type="gateStateTagType(row.state)">{{ gateStateLabel(row.state) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="桥接配置" width="120">
-          <template #default="{ row }">{{ row.bridgeConfigured ? '已配置' : '未配置完整' }}</template>
-        </el-table-column>
-        <el-table-column label="状态原因" min-width="260">
-          <template #default="{ row }">
-            <span v-if="row.reasons.length === 0">—</span>
-            <ul v-else style="margin: 0; padding-left: 18px">
-              <li v-for="(reason, i) in row.reasons" :key="i">{{ reason }}</li>
-            </ul>
-          </template>
-        </el-table-column>
-        <el-table-column prop="checkedAt" label="检查时间" min-width="200" />
-      </el-table>
-      <el-empty v-if="gateRows.length === 0" description="租户内暂无 WooCommerce 商店或桥接未配置" />
-    </el-card>
-
     <el-card shadow="never">
       <template #header>可选 OAuth 授权账号（凭据密文不出后端）</template>
       <el-table :data="safeAccounts" border>
@@ -348,12 +313,12 @@ webhook_secret  = 控制台生成（推单签名密钥）</pre>
     <el-card shadow="never" style="margin-top: 16px">
       <template #header>
         <el-space>
-          <span>手动凭据与真实采购（自用入驻，无需 OAuth）</span>
+          <span>主路径：手动凭据与真实采购（SaaS 直连 1688，无需 OAuth）</span>
           <el-button size="small" type="primary" :disabled="!canManageManual" @click="openManualDialog">录入 1688 应用凭据</el-button>
         </el-space>
       </template>
       <el-alert
-        title="在 1688 开放平台创建自用应用拿到 AppKey / AppSecret，授权拿到 accessToken，填进来保存（加密入库、绝不回显）。保存后对账号做一次商品验证，再按供应商开启真实采购。默认关闭，未验证不能开启。"
+        title="在 1688 开放平台创建自用应用拿到 AppKey / AppSecret，授权拿到 accessToken，填进来保存（加密入库、绝不回显）。保存后对账号做一次商品验证，再按供应商开启真实采购。默认关闭，未验证不能开启。WP 插件不接 1688、无需填任何 1688 凭据，钥匙只保存在平台。"
         type="info"
         :closable="false"
         style="margin-bottom: 12px"
