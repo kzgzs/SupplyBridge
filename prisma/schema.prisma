@@ -311,6 +311,7 @@ model Tenant {
   customChannelConfig            CustomChannelConfig?
   // 第九十六阶段：商品采集（淘宝/天猫）
   collectedProducts              CollectedProduct[]
+  taobaoMtopConfig               TaobaoMtopConfig?
 
   @@map("tenants")
 }
@@ -1503,6 +1504,21 @@ model CustomChannelConfig {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@map("custom_channel_configs")
+}
+
+// 淘宝/天猫 mtop 采集登录态配置（token + cookie 加密存储，供 collection 模块采集时注入）
+model TaobaoMtopConfig {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @unique @map("tenant_id") @db.Uuid
+  tokenEnc  String?  @map("token_enc")
+  cookieEnc String?  @map("cookie_enc")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("taobao_mtop_configs")
 }
 
 // ===== 第九十一/九十二阶段：开放 API / 事件订阅 =====

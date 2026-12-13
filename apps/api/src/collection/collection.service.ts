@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaobaoParser } from './taobao-parser';
 import { TaobaoMtopConnector } from './taobao-mtop-connector';
+import { TaobaoMtopConfigService } from './taobao-mtop-config.service';
 import type { ParsedProduct } from './taobao-parser';
 
 @Injectable()
@@ -11,7 +12,7 @@ export class CollectionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly parser: TaobaoParser,
-    private readonly mtop: TaobaoMtopConnector,
+    private readonly taobaoConfig: TaobaoMtopConfigService,
   ) {}
 
   /** 解析链接并落库（幂等：同租户同链接复用）。 */
@@ -23,7 +24,7 @@ export class CollectionService {
     });
     if (existing) return this.toDto(existing);
 
-    const parsed = await this.parseBySource(normalized);
+    const parsed = await this.parseBySource(tenantId, normalized);
     return this.persist(tenantId, normalized, parsed);
   }
 
@@ -64,10 +65,13 @@ export class CollectionService {
     });
   }
 
-  /** 优先走 mtop 接口采集，失败时回退 HTML 抓取。 */
-  private async parseBySource(url: string): Promise<ParsedProduct> {
+  /** 优先走 mtop 接口采集（带登录态），失败时回退 HTML 抓取。 */
+  private async parseBySource(tenantId: string, url: string): Promise<ParsedProduct> {
     try {
-      return await this.mtop.parse(url);
+      const cred = await this.taobaoConfig.resolveCredential(tenantId);
+      // 按租户登录态构造连接器，未配置时走游客态
+      const mtop = new TaobaoMtopConnector({ token: cred?.token, cookie: cred?.cookie });
+      return await mtop.parse(url);
     } catch (error) {
       // mtop 失败（缺登录态 / 风控 / 接口异常）时回退旧 HTML 抓取
       return this.parser.parse(url);
