@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { collectionApi, type CollectedProduct } from '../../api/collection';
+import { collectionApi, type CollectedProduct, type TaobaoConfigState } from '../../api/collection';
 import { integrationsApi } from '../../api/integrations';
 import HelpTip from '../../components/HelpTip.vue';
 import { useAuthStore } from '../../stores/auth';
@@ -23,6 +23,40 @@ const batchPublishing = ref(false);
 const apiBase = import.meta.env.VITE_API_BASE_URL || window.location.origin;
 
 const auth = useAuthStore();
+
+// 淘宝/天猫 mtop 采集登录态配置（采集页内，仅采集项涉及）
+const taobaoToken = ref('');
+const taobaoCookie = ref('');
+const taobaoConfig = ref<TaobaoConfigState | null>(null);
+const savingTaobao = ref(false);
+
+async function loadTaobaoConfig() {
+  try {
+    taobaoConfig.value = await collectionApi.getTaobaoConfig();
+  } catch {
+    taobaoConfig.value = null;
+  }
+}
+
+async function saveTaobaoConfig() {
+  const token = taobaoToken.value.trim();
+  const cookie = taobaoCookie.value.trim();
+  if (!token && !cookie) {
+    ElMessage.warning('请填写 Cookie 或 token（_m_h5_tk）');
+    return;
+  }
+  savingTaobao.value = true;
+  try {
+    taobaoConfig.value = await collectionApi.saveTaobaoConfig({ token, cookie });
+    ElMessage.success('登录态已保存');
+    taobaoToken.value = '';
+    taobaoCookie.value = '';
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存失败');
+  } finally {
+    savingTaobao.value = false;
+  }
+}
 
 async function copyToken() {
   try {
@@ -157,6 +191,7 @@ async function batchPublish() {
 onMounted(() => {
   loadList();
   loadStores();
+  loadTaobaoConfig();
 });
 </script>
 
@@ -187,6 +222,36 @@ onMounted(() => {
           <span style="color: var(--sb-body)">登录 Token：</span>
           <el-button type="primary" size="small" @click="copyToken">复制 Token</el-button>
         </div>
+      </div>
+    </el-card>
+
+    <el-card shadow="never" style="margin-top: 12px">
+      <template #header>
+        <div style="display: flex; align-items: center; gap: 8px">
+          <span>淘宝登录 Cookie 配置（采集完整价格需登录态）</span>
+          <el-tag v-if="taobaoConfig?.configured" size="small" type="success">已配置</el-tag>
+          <el-tag v-else size="small" type="info">未配置</el-tag>
+        </div>
+      </template>
+      <div style="font-size: 13px; color: var(--sb-body); line-height: 1.8">
+        <p>链接直连采集的价格/库存接口需要淘宝登录态。请在已登录淘宝/天猫的浏览器里打开任一商品页 → F12 → Network → 点一个 <code>mtop.taobao...</code> 请求 → 复制以下两项填入：</p>
+        <ul style="padding-left: 20px; margin: 8px 0">
+          <li><b>token</b>：Cookie 里 <code>_m_h5_tk</code> 值的 <code>_</code> 前明文部分；</li>
+          <li><b>Cookie</b>：完整 Cookie 头（<code>_m_h5_tk=...; cna=...</code>）。</li>
+        </ul>
+        <p style="opacity: 0.8">登录态约 60 分钟过期，过期后需重新填写。留空 token 时走游客态，只能拿到标题和图片。</p>
+
+        <el-form label-width="70px" style="margin-top: 10px; max-width: 720px">
+          <el-form-item label="token">
+            <el-input v-model="taobaoToken" placeholder="_m_h5_tk 的 _ 前明文部分（可选）" clearable />
+          </el-form-item>
+          <el-form-item label="Cookie">
+            <el-input v-model="taobaoCookie" type="textarea" :rows="2" placeholder="_m_h5_tk=...; cna=...; ..." />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="savingTaobao" @click="saveTaobaoConfig">保存登录态</el-button>
+          </el-form-item>
+        </el-form>
       </div>
     </el-card>
 

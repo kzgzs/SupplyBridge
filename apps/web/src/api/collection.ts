@@ -35,4 +35,20 @@ export const collectionApi = {
     // 发布需等待 WP 端侧载多张图片，超时单独放宽到 180s（默认 10s 会误报超时）
     http.post(`/collection/${id}/publish`, { storeId }, { timeout: 180000 }).then((r) => r.data as { published: boolean }),
   remove: (id: string) => http.delete(`/collection/${id}`).then((r) => r.data),
+  // 淘宝/天猫 mtop 采集登录态配置（采集页内配置，不涉及商城与连接）
+  getTaobaoConfig: () => http.get('/collection/taobao-config').then((r) => r.data as TaobaoConfigState),
+  saveTaobaoConfig: (dto: TaobaoConfigDto) => http.put('/collection/taobao-config', dto).then((r) => r.data as TaobaoConfigState),
 };
+
+export interface TaobaoConfigState {
+  configured: boolean;
+  hasToken: boolean;
+  hasCookie: boolean;
+  enabled: boolean;
+}
+
+export interface TaobaoConfigDto {
+  token?: string;
+  cookie?: string;
+  enabled?: boolean;
+}
