@@ -4,9 +4,10 @@ import { CollectionController } from './collection.controller';
 import { CollectionService } from './collection.service';
 import { PublishService } from './publish.service';
 import { TaobaoParser } from './taobao-parser';
+import { TaobaoMtopConnector } from './taobao-mtop-connector';
 
 @Module({
   controllers: [CollectionController],
-  providers: [CollectionService, PublishService, TaobaoParser],
+  providers: [CollectionService, PublishService, TaobaoParser, TaobaoMtopConnector],
 })
 export class CollectionModule {}

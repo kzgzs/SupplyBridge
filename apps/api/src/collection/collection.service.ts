@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaobaoParser } from './taobao-parser';
+import { TaobaoMtopConnector } from './taobao-mtop-connector';
 import type { ParsedProduct } from './taobao-parser';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class CollectionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly parser: TaobaoParser,
+    private readonly mtop: TaobaoMtopConnector,
   ) {}
 
   /** 解析链接并落库（幂等：同租户同链接复用）。 */
@@ -21,7 +23,7 @@ export class CollectionService {
     });
     if (existing) return this.toDto(existing);
 
-    const parsed = await this.parser.parse(normalized);
+    const parsed = await this.parseBySource(normalized);
     return this.persist(tenantId, normalized, parsed);
   }
 
@@ -60,6 +62,16 @@ export class CollectionService {
         attributes: s.attributes ?? [],
       })),
     });
+  }
+
+  /** 优先走 mtop 接口采集，失败时回退 HTML 抓取。 */
+  private async parseBySource(url: string): Promise<ParsedProduct> {
+    try {
+      return await this.mtop.parse(url);
+    } catch (error) {
+      // mtop 失败（缺登录态 / 风控 / 接口异常）时回退旧 HTML 抓取
+      return this.parser.parse(url);
+    }
   }
 
   private async persist(tenantId: string, sourceUrl: string, parsed: ParsedProduct) {
