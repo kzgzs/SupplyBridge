@@ -64,6 +64,27 @@ export class WebhooksController {
   }
 
   @Public()
+  @Post(':tenantId/:storeId/after-sales')
+  receiveAfterSales(
+    @Param('tenantId') tenantId: string,
+    @Param('storeId') storeId: string,
+    @Headers('x-supplybridge-signature') signature: string | undefined,
+    @Headers('x-supplybridge-api-key') apiKey: string | undefined,
+    @Headers('x-supplybridge-protocol') protocol: string | undefined,
+    @Headers('x-supplybridge-timestamp') timestamp: string | undefined,
+    @Headers('x-supplybridge-nonce') nonce: string | undefined,
+    @Req() req: Request,
+    @Body() body: { externalOrderId?: string; type?: string; reason?: string; currency?: string; items?: Array<{ sku?: string; quantity?: number; title?: string }> },
+  ) {
+    const context: OrderWebhookRequestContext = {
+      method: req.method,
+      path: req.path,
+      headers: { signature, apiKey, protocol, timestamp, nonce },
+    };
+    return this.webhooks.receiveAfterSales(tenantId, storeId, context, this.rawBody(req, body), body);
+  }
+
+  @Public()
   @Post(':tenantId/:storeId/orders')
   receive(
     @Param('tenantId') tenantId: string,

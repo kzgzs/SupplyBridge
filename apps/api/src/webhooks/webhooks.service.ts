@@ -224,6 +224,66 @@ export class WebhooksService {
    * 管线顺序：商店身份 → 协议版本 → 时间窗 → Nonce 格式 → Canonical 验签
    * → Nonce 原子消费 → 事件幂等/内容冲突 → 新建接入或订单更新。
    */
+  /** 售后申请入站（WP 退款钩子）：与订单同一 V2 签名契约；按 SKU 匹配明细落库。 */
+  async receiveAfterSales(
+    tenantId: string,
+    storeId: string,
+    context: OrderWebhookRequestContext,
+    rawBody: Buffer,
+    input: { externalOrderId?: string; type?: string; reason?: string; currency?: string; items?: Array<{ sku?: string; quantity?: number; title?: string }> },
+  ) {
+    if (!UUID_PATTERN.test(tenantId) || !UUID_PATTERN.test(storeId)) throw new UnauthorizedException('商城不存在');
+    const store = await this.prisma.store.findFirst({ where: { id: storeId, tenantId } });
+    if (!store || !store.webhookSecret) throw new UnauthorizedException('商城不存在或未配置 Webhook 密钥');
+    if (!this.verifyApiKey(context.headers.apiKey, store.apiKey)) throw new UnauthorizedException('商城连接凭据无效');
+    if (context.headers.protocol !== ORDER_WEBHOOK_PROTOCOL_VERSION) throw new UnauthorizedException('WEBHOOK_PROTOCOL_UPGRADE_REQUIRED');
+    const tsCheck = validateOrderWebhookTimestamp(context.headers.timestamp, Math.floor(Date.now() / 1000));
+    if (!tsCheck.ok) throw new BadRequestException(tsCheck.code);
+    if (!isValidOrderWebhookNonce(context.headers.nonce)) throw new BadRequestException('WEBHOOK_NONCE_INVALID');
+    const canonical = buildOrderWebhookCanonical({
+      version: ORDER_WEBHOOK_PROTOCOL_VERSION,
+      method: context.method,
+      path: context.path,
+      tenantId,
+      storeId,
+      timestamp: context.headers.timestamp as string,
+      nonce: context.headers.nonce as string,
+      bodyHash: hashOrderWebhookRawBody(rawBody),
+    });
+    if (!verifyOrderWebhookSignature(store.webhookSecret, canonical, context.headers.signature)) throw new UnauthorizedException('Webhook 签名无效');
+
+    const order = await this.prisma.order.findFirst({
+      where: { externalOrderId: String(input.externalOrderId ?? ''), storeId, tenantId },
+      include: { items: { include: { sku: true } } },
+    });
+    if (!order) throw new BadRequestException('销售订单不存在');
+    const type = input.type === 'REFUND' ? 'REFUND' : input.type === 'EXCHANGE' ? 'EXCHANGE' : 'RETURN';
+    const lines = (input.items ?? [])
+      .map((it) => {
+        const oi = order.items.find((x) => x.sku.externalSku === String(it.sku ?? ''));
+        if (!oi) return null;
+        const qty = Math.max(1, Math.min(Number(it.quantity ?? 1), oi.quantity));
+        return { orderItemId: oi.id, quantity: qty, refundAmount: new Prisma.Decimal(oi.salePrice).mul(qty) };
+      })
+      .filter((x): x is { orderItemId: string; quantity: number; refundAmount: Prisma.Decimal } => x !== null);
+    if (!lines.length) throw new BadRequestException('售后明细与订单 SKU 不匹配');
+    const existing = await this.prisma.afterSalesCase.findFirst({ where: { orderId: order.id, status: { in: ['REQUESTED', 'APPROVED'] } } });
+    if (existing) return { ok: true, duplicate: true, caseId: existing.id };
+    const refundTotal = lines.reduce((s, l) => s.add(l.refundAmount), new Prisma.Decimal(0));
+    const created = await this.prisma.afterSalesCase.create({
+      data: {
+        tenantId,
+        orderId: order.id,
+        type,
+        reason: String(input.reason ?? '客户售后申请'),
+        currency: input.currency || order.currency,
+        refundAmount: refundTotal,
+        items: { create: lines.map((l) => ({ tenantId, orderItemId: l.orderItemId, quantity: l.quantity, refundAmount: l.refundAmount })) },
+      },
+    });
+    return { ok: true, caseId: created.id };
+  }
+
   async receiveOrder(
     tenantId: string,
     storeId: string,
