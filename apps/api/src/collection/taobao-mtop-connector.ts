@@ -77,6 +77,14 @@ export class TaobaoMtopConnector {
     return createHash('md5').update(raw, 'utf8').digest('hex');
   }
 
+  /** 从 Cookie 串里提取 `_m_h5_tk` 的明文 token（取 `_` 前段）。 */
+  private extractTokenFromCookie(cookie?: string): string {
+    if (!cookie) return '';
+    const m = cookie.match(/(?:^|;\s*)_m_h5_tk=([^;]+)/);
+    if (!m) return '';
+    return m[1].split('_')[0];
+  }
+
   async parse(rawUrl: string): Promise<ParsedProduct> {
     const source = classifySource(rawUrl);
     const itemId = extractItemId(rawUrl);
@@ -85,8 +93,8 @@ export class TaobaoMtopConnector {
     const data = { itemNumId: itemId };
     const dataStr = JSON.stringify(data);
     const t = String(Date.now());
-    // 无 token 时用游客 token 兜底（部分基础字段可读），拿不到价格再报错
-    const token = this.settings.token ?? '';
+    // token 优先取显式配置；缺省时从 Cookie 的 _m_h5_tk 自动提取明文段（`明文_时间戳`）
+    const token = this.settings.token ?? this.extractTokenFromCookie(this.settings.cookie);
     const sign = this.sign(token, t, dataStr);
 
     const url = new URL(this.api);

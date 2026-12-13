@@ -67,14 +67,24 @@ export class CollectionService {
 
   /** 优先走 mtop 接口采集（带登录态），失败时回退 HTML 抓取。 */
   private async parseBySource(tenantId: string, url: string): Promise<ParsedProduct> {
+    const cred = await this.taobaoConfig.resolveCredential(tenantId);
+    // 按租户登录态构造连接器，未配置时走游客态
+    const mtop = new TaobaoMtopConnector({ token: cred?.token, cookie: cred?.cookie });
     try {
-      const cred = await this.taobaoConfig.resolveCredential(tenantId);
-      // 按租户登录态构造连接器，未配置时走游客态
-      const mtop = new TaobaoMtopConnector({ token: cred?.token, cookie: cred?.cookie });
       return await mtop.parse(url);
     } catch (error) {
-      // mtop 失败（缺登录态 / 风控 / 接口异常）时回退旧 HTML 抓取
-      return this.parser.parse(url);
+      const mtopError = error instanceof Error ? error.message : String(error);
+      // 带了登录态 Cookie 时，mtop 失败直接暴露真实原因，不再静默回退（否则看不到签名/风控错误）
+      if (cred?.cookie) {
+        throw new BadRequestException(`mtop 采集失败：${mtopError}`);
+      }
+      // 无登录态时回退旧 HTML 抓取
+      try {
+        return this.parser.parse(url);
+      } catch (htmlErr) {
+        const htmlMsg = htmlErr instanceof Error ? htmlErr.message : String(htmlErr);
+        throw new BadRequestException(`mtop 采集失败：${mtopError}；HTML 回退也失败：${htmlMsg}`);
+      }
     }
   }
 
