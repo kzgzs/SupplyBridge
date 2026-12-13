@@ -5,14 +5,16 @@ import type { GateStatus, GateStoreRow, IntegrationAccount } from '../../api/int
 const GATE_STATE_LABEL: Record<string, string> = {
   MOCK: 'MOCK 本地执行',
   LIVE_DISABLED: '真实采购禁用中',
+  LIVE_READY: '1688 官方通道已验证',
   NOT_CONFIGURED: '桥接未配置完整',
-  CREDENTIAL_UNVERIFIED: '1688 凭据未配置（仅 MOCK）',
+  CREDENTIAL_UNVERIFIED: '1688 凭据已配置，待连接验证',
   CREDENTIAL_INVALID: '1688 凭据无效',
   TAMPERED_MODE_FAIL_CLOSED: '模式被篡改，已失败关闭',
 };
 const GATE_STATE_TAG: Record<string, string> = {
   MOCK: 'success',
   LIVE_DISABLED: 'warning',
+  LIVE_READY: 'success',
   NOT_CONFIGURED: 'danger',
   CREDENTIAL_UNVERIFIED: 'warning',
   CREDENTIAL_INVALID: 'danger',
@@ -38,7 +40,7 @@ export function hasEncryptedCredentials(account: IntegrationAccount): boolean {
   return 'encryptedCredentials' in account;
 }
 export function liveProcurementLabel(enabled: boolean): string {
-  return enabled ? '已启用' : '未启用（代码内无开关）';
+  return enabled ? '已启用' : '未启用';
 }
 export function isTenantAggregate(gate: GateStatus): boolean {
   return gate.scope === 'TENANT_AGGREGATE';

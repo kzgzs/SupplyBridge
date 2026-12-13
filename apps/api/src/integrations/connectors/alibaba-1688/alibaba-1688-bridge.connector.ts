@@ -257,6 +257,7 @@ export class Alibaba1688BridgeConnector implements SupplierConnector, CatalogCon
           supplierId: input.supplierId,
           idempotencyKey: input.idempotencyKey,
           mode: input.mode,
+          address: (po.order.shippingAddress ?? null) as Record<string, unknown> | null,
           ...(input.mode === 'FENXIAO'
             ? { fenxiaoRelationship: input.fenxiaoRelationship as FenxiaoRelationship }
             : {}),
@@ -324,7 +325,7 @@ export class Alibaba1688BridgeConnector implements SupplierConnector, CatalogCon
     return {
       scope: 'TENANT_AGGREGATE',
       state: this.rollupGateState(gateStores.map((entry) => entry.state)),
-      liveProcurementEnabled: false,
+      liveProcurementEnabled: gateStores.some((entry) => entry.liveProcurementEnabled),
       stores: gateStores,
       checkedAt,
     };
@@ -366,7 +367,7 @@ export class Alibaba1688BridgeConnector implements SupplierConnector, CatalogCon
         storeId: store.id,
         storeName: store.name,
         state: remote.state,
-        liveProcurementEnabled: false,
+        liveProcurementEnabled: remote.liveProcurementEnabled === true,
         bridgeConfigured: Boolean(remote.bridgeConfigured),
         reasons: remote.reasons,
         checkedAt,

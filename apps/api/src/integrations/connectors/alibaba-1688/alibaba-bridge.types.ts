@@ -36,6 +36,8 @@ export interface AlibabaBridgeRequest {
   quantity?: number;
   /** createPurchaseOrder 必填：GENERAL/FENXIAO，插件端做白名单失败关闭。 */
   mode?: RemotePurchaseMode;
+  /** 真实建单收货地址（来自订单 shippingAddress），插件端校验完整性。 */
+  address?: Record<string, unknown> | null;
   /** FENXIAO 内部标准化代销关系凭证（含资格三态）。 */
   fenxiaoRelationship?: FenxiaoRelationship;
   preview?: RemoteOrderPreviewRequest;
@@ -64,11 +66,12 @@ export interface AlibabaBridgeResponse {
 
 /**
  * 双端统一门禁状态模型（只读）。
- * SaaS 侧不提供任何启用真实采购的开关，liveProcurementEnabled 恒为 false。
+ * LIVE_READY = 插件侧 1688 凭据齐备且连接验证通过，真实采购可用。
  */
 export type AlibabaGateState =
   | 'MOCK'
   | 'LIVE_DISABLED'
+  | 'LIVE_READY'
   | 'NOT_CONFIGURED'
   | 'CREDENTIAL_UNVERIFIED'
   | 'CREDENTIAL_INVALID'
@@ -76,7 +79,7 @@ export type AlibabaGateState =
 
 export interface AlibabaGateStatus {
   state: AlibabaGateState;
-  liveProcurementEnabled: false;
+  liveProcurementEnabled: boolean;
   bridgeConfigured: boolean;
   reasons: string[];
   checkedAt: string;
@@ -99,7 +102,7 @@ export interface AlibabaStoreGateStatus extends AlibabaGateStatus {
 export interface AlibabaTenantGateStatus {
   scope: 'TENANT_AGGREGATE';
   state: AlibabaGateState;
-  liveProcurementEnabled: false;
+  liveProcurementEnabled: boolean;
   stores: AlibabaStoreGateStatus[];
   checkedAt: string;
 }
@@ -112,4 +115,5 @@ export const ALIBABA_GATE_STATE_PRIORITY: readonly AlibabaGateState[] = [
   'CREDENTIAL_UNVERIFIED',
   'LIVE_DISABLED',
   'MOCK',
+  'LIVE_READY',
 ];
